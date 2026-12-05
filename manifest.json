@@ -1,7 +1,7 @@
 {
   "name": "Batarya Yönetim Sistemi (BYS)",
   "short_name": "BYS",
-  "id": "/bys/",
+  "id": "/bys/app-v2",
   "start_url": "/bys/",
   "scope": "/bys/",
   "display": "standalone",
