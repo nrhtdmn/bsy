@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'bys-cache-';
-const C = CACHE_PREFIX + 'v5'; // Versiyonu v5 yaptık ki eski önbellek sıfırlansın
+const C = CACHE_PREFIX + 'v6'; // Versiyonu v5 yaptık ki eski önbellek sıfırlansın
 
 const F = [
   './',
