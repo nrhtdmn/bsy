@@ -38,7 +38,7 @@ App.reg(
     el.innerHTML = `<h2>💾 Yedekleme ve Veri Yönetimi</h2><div class="warn">Veriler yalnızca bu tarayıcıda (IndexedDB) saklanır; tarayıcı verileri silinirse kaybolur. Düzenli JSON yedeği alın. Atış, mühimmat ve namlu kayıtlarında hassas/operasyonel ifade bulunursa yedek engellenir. ${DISC}</div>
  <div class="panel">Son yedekleme: <b>${lb ? new Date(lb).toLocaleString("tr-TR") : "yok"}</b></div>
  <div class="tools"><button id="bj">JSON tam yedek indir</button><button id="bz">Tüm modüller CSV (ZIP)</button><button id="bi" class="ghost">Veri bütünlüğü kontrolü</button></div>
- <div class="panel"><h3>Yedekten geri yükle</h3><input type="file" id="bf" accept=".json"><p><small>Önce içerik önizlenir; mevcut veriler sizin seçiminiz olmadan değiştirilmez.</small></p></div><div id="bo"></div>`;
+ <div class="panel"><h3>Yedekten geri yükle</h3><input type="file" id="bf" accept=".json"><p><small>Önce içerik önizlenir; mevcut veriler sizin seçiminiz olmadan değiştirilmez. Yedekte açılır liste seçenekleriniz (kategoriler vb.) de bulunur.</small></p></div><div id="bo"></div>`;
     $("#bj").onclick = async () => {
       const D = await DB.load();
       if (sens(D))
@@ -51,7 +51,7 @@ App.reg(
         sum = await sha(JSON.stringify(data));
       const meta = {
         app: "BYS",
-        ver: 2,
+        ver: 3,
         date: new Date().toISOString(),
         note: DISC,
         counts: Object.fromEntries(DB.STORES.map((s) => [s, D[s].length])),
@@ -59,7 +59,7 @@ App.reg(
       };
       dl(
         `BYS_yedek_${today()}.json`,
-        new Blob([JSON.stringify({ meta, data })], {
+        new Blob([JSON.stringify({ meta, data, opt: Opt.A })], {
           type: "application/json",
         }),
       );
@@ -73,7 +73,7 @@ App.reg(
         const t = Eng.tab(M, D[M.store], D);
         z.file(
           `${M.id}.csv`,
-          "\ufeff" +
+          "﻿" +
             DISC +
             "\n" +
             [t.h, ...t.r]
@@ -115,8 +115,15 @@ App.reg(
           }
         });
       });
+      D.items.forEach((it) => {
+        if (outQ(D, it.id) > it.total)
+          P.push(`Malzeme “${it.name}”: zimmet + dışarıdaki miktar toplamı aşıyor`);
+      });
+      D.faults
+        .filter((x) => x.req && !D.requests.some((r) => r.no === x.req))
+        .forEach((x) => P.push(`Arıza #${x.id}: “${x.req}” numaralı iş isteği bulunamadı`));
       $("#bo").innerHTML =
-        `<div class="panel"><h3>Veri bütünlüğü</h3>${P.map((x) => `<div>${esc(x)}</div>`).join("") || "Sorun bulunamadı."}</div>`;
+        `<div class="panel"><h3>Veri bütünlüğü</h3>${P.map((x) => `<div>${esc(x)}</div>`).join("") || "✅ Sorun bulunamadı."}</div>`;
     };
     $("#bf").onchange = async (e) => {
       try {
@@ -140,7 +147,7 @@ App.reg(
             return [s, A.length, n, d];
           });
         $("#bo").innerHTML =
-          `<div class="panel"><h3>İçe aktarma önizlemesi (${esc(J.meta.date.slice(0, 10))})</h3><p>${ok ? "✅ Bütünlük doğrulandı." : "⚠️ Bütünlük özeti uyuşmuyor; dosya değiştirilmiş olabilir."}</p>
+          `<div class="panel"><h3>İçe aktarma önizlemesi (${esc(trD(J.meta.date.slice(0, 10)))})</h3><p>${ok ? "✅ Bütünlük doğrulandı." : "⚠️ Bütünlük özeti uyuşmuyor; dosya değiştirilmiş olabilir."}</p>
    <table><thead><tr><th>Depo</th><th>Yedekte</th><th>Yeni</th><th>Yinelenen</th></tr></thead><tbody>${rows
      .filter((r) => r[1])
      .map(
@@ -168,6 +175,7 @@ App.reg(
                 n++;
               }
           }
+          if (J.opt) Object.entries(J.opt).forEach(([k, A]) => (A || []).forEach((v) => Opt.add(k, v)));
           await DB.log(
             "yedek",
             "İçe aktarıldı",
@@ -188,46 +196,175 @@ App.reg(
   "Yönetim",
 );
 
+// ================= AYARLAR =================
 App.reg(
   "ayarlar",
   "Ayarlar",
   "⚙️",
   (el) => {
     const S = App.S,
-      i = (k, l, t = "text") =>
-        `<label>${l}<input name="${k}" type="${t}" value="${esc(S[k])}"></label>`;
-    el.innerHTML = `<h2>⚙️ Ayarlar</h2><form id="sf" class="panel">${i("unit", "Birim adı")}<label>Tema<select name="theme"><option value="light">Açık</option><option value="dark"${S.theme === "dark" ? " selected" : ""}>Koyu</option></select></label>
- <label>Tablo görünümü<select name="dense"><option value="">Normal</option><option value="1"${S.dense ? " selected" : ""}>Sıkı</option></select></label>
- ${i("annual", "Yıllık izin hakkı (gün)", "number")}${i("excuse", "Mazeret izni hakkı (gün)", "number")}${i("restH", "Nöbet sonrası istirahat (saat)", "number")}${i("warnDays", "Hatırlatma süresi (gün)", "number")}${i("ammoDays", "Mühimmat sayım periyodu (gün)", "number")}${i("barrelDays", "Namlu ölçüm kontrol periyodu (gün)", "number")}${i("bu", "Varsayılan ölçüm birimi")}
- ${i("lo", "Namlu uyarı eşiği — alt (yetkili kurumun genel bakım kriteri)", "number")}${i("hi", "Namlu uyarı eşiği — üst", "number")}${i("backupDays", "Yedekleme hatırlatma (gün)", "number")}
- <label>Logo (yetkili kullanıcı yükler, en çok 200 KB)<input type="file" name="logo" accept="image/png,image/jpeg"></label>
- <label>Düzenleme PIN’i (atış/mühimmat/namlu kayıtları için; boş = değiştirme)<input name="pin" type="password" autocomplete="off"></label><label><input type="checkbox" name="clr"> PIN’i kaldır</label>
- <p><small>Resmî amblem yalnızca yetkili kullanıcı tarafından yüklenmelidir. ${DISC}</small></p><div class="row"><button>Kaydet</button></div></form>`;
+      TABS = [
+        ["genel", "🏷️", "Genel"],
+        ["izin", "🗓️", "İzin ve nöbet"],
+        ["hat", "🔔", "Hatırlatmalar"],
+        ["olcum", "📏", "Ölçüm"],
+        ["liste", "📋", "Açılır listeler"],
+        ["guv", "🔒", "Güvenlik ve PIN"],
+        ["veri", "🗑️", "Veri yönetimi"],
+        ["hak", "ℹ️", "Hakkında"],
+      ],
+      i = (k, l, t = "text", h = "") =>
+        `<label><span>${l}</span><input name="${k}" type="${t}" value="${esc(S[k])}"${t === "number" ? ' step="any"' : ""}>${h ? `<small class="hint">${h}</small>` : ""}</label>`,
+      seg = (k, o) =>
+        `<div class="seg">${o.map(([v, l]) => `<label><input type="radio" name="${k}" value="${v}"${String(S[k] || "") === v ? " checked" : ""}><span>${l}</span></label>`).join("")}</div>`,
+      card = (t, d, b) => `<div class="scard"><h3>${t}</h3>${d ? `<p class="muted">${d}</p>` : ""}${b}</div>`,
+      save = '<div class="row"><button>💾 Ayarları kaydet</button></div>';
+    let tab = localStorage.bysSetTab || "genel";
+    // Tüm açılır listeler (modül alanları + yoklama)
+    const LISTS = () => [
+      ...Object.values(Eng.M).flatMap((M) =>
+        M.fields
+          .filter((f) => f.t === "sel")
+          .map((f) => ({ k: M.id + "." + f.k, t: `${M.icon} ${M.title} › ${f.l}`, base: typeof f.o === "function" ? f.o() : f.o || [] })),
+      ),
+      { k: "yoklama.c", t: "✅ Günlük Yoklama › Durum", base: CAT0 },
+    ];
+    const listsHtml = (q = "") =>
+      LISTS()
+        .filter((L) => !q || L.t.toLocaleLowerCase("tr").includes(q.toLocaleLowerCase("tr")))
+        .map(
+          (L) =>
+            `<div class="olist" data-k="${esc(L.k)}"><b>${esc(L.t)}</b><div class="chips">${L.base.map((o) => `<span class="pill base">${esc(o)}</span>`).join("")}${Opt.get(L.k).map((o) => `<span class="pill own">${esc(o)}<button type="button" class="x" data-del="${esc(o)}" title="Sil">✕</button></span>`).join("")}</div><div class="addrow"><input placeholder="Yeni seçenek…" maxlength="60"><button type="button" data-add>Ekle</button></div></div>`,
+        )
+        .join("");
+    const lg = localStorage.bysLogo;
+    el.innerHTML = `<h2>⚙️ Ayarlar</h2><div class="set"><nav class="snav">${TABS.map(([id, ic, l]) => `<button type="button" data-t="${id}"><span>${ic}</span>${l}</button>`).join("")}</nav>
+ <form id="sf" class="sbody">
+ <section data-s="genel">${card("Birim ve görünüm", "", `<div class="fg">${i("unit", "Birim adı", "text", "Üst çubukta ve çıktılarda görünür")}<label><span>Tema</span>${seg("theme", [["light", "☀️ Açık"], ["dark", "🌙 Koyu"]])}</label><label><span>Tablo görünümü</span>${seg("dense", [["", "Normal"], ["1", "Sıkı"]])}</label></div>`)}
+ ${card("Logo", "Yetkili kullanıcı yükler; en çok 200 KB (PNG/JPG).", `<div class="logo-row">${lg ? `<img src="${lg}" alt="Logo">` : '<span class="muted">Logo yok</span>'}<label><input type="file" name="logo" accept="image/png,image/jpeg"></label>${lg ? '<button type="button" class="ghost" id="lgx">Logoyu kaldır</button>' : ""}</div>`)}${save}</section>
+ <section data-s="izin">${card("İzin hakları", "Yeni izin girişlerinde hak aşımı bu değerlere göre kontrol edilir.", `<div class="fg">${i("annual", "Yıllık izin hakkı (gün)", "number")}${i("excuse", "Mazeret izni hakkı (gün)", "number")}</div>`)}
+ ${card("Nöbet", "", `<div class="fg">${i("restH", "Nöbet sonrası istirahat (saat)", "number", "İstirahatteki personel yoklamada otomatik “İstirahatli” görünür")}</div>`)}${save}</section>
+ <section data-s="hat">${card("Hatırlatma süreleri", "", `<div class="fg">${i("warnDays", "Hatırlatma süresi (gün)", "number", "Kaç gün önceden uyarılsın")}${i("backupDays", "Yedekleme hatırlatma (gün)", "number")}${i("ammoDays", "Mühimmat sayım periyodu (gün)", "number")}${i("barrelDays", "Namlu ölçüm kontrol periyodu (gün)", "number")}</div>`)}${save}</section>
+ <section data-s="olcum">${card("Namlu ölçümü", "Uyarı eşikleri yetkili kurumun genel bakım kriterlerine göre sizin tarafınızdan girilir; varsayılan değer yoktur.", `<div class="fg">${i("bu", "Varsayılan ölçüm birimi")}${i("lo", "Uyarı eşiği — alt", "number")}${i("hi", "Uyarı eşiği — üst", "number")}</div>`)}${save}</section>
+ <section data-s="liste">${card("Açılır liste seçenekleri", "Formlardaki her açılır listede “➕ Yeni seçenek ekle…” ile de ekleme yapabilirsiniz. Eklenen seçenekler bu tarayıcıda saklanır, filtre ve istatistiklerde görünür ve JSON yedeğe dahil edilir. Gri olanlar sabit seçeneklerdir.", `<input type="search" id="olq" placeholder="Liste ara (ör. kategori, durum)…"><div id="olists">${listsHtml()}</div>`)}</section>
+ <section data-s="guv">${card("Düzenleme PIN'i", `Durum: <b>${S.pin ? "🔒 PIN tanımlı" : "🔓 PIN tanımlı değil"}</b>. PIN; atış/mühimmat/namlu kayıtları, işlem geçmişi silme ve tüm verileri silme işlemlerinde sorulur.`, `<div class="fg"><label><span>Yeni PIN (4–12 karakter)</span><input id="p1" type="password" inputmode="numeric" autocomplete="new-password"></label><label><span>Yeni PIN (tekrar)</span><input id="p2" type="password" inputmode="numeric" autocomplete="new-password"></label></div><div class="row"><button type="button" id="pset">${S.pin ? "PIN'i değiştir" : "PIN belirle"}</button>${S.pin ? '<button type="button" class="ghost" id="pclr">PIN\'i kaldır</button>' : ""}</div><p class="muted">PIN gerçek bir güvenlik önlemi değildir; yalnızca yanlışlıkla değişikliği önler. PIN'i unutursanız tarayıcı verilerini temizlemeniz gerekir.</p>`)}</section>
+ <section data-s="veri">${card("Depolama", "", '<p id="stor" class="muted">Hesaplanıyor…</p><a class="btn ghost" href="#yedek">💾 Yedekleme sayfasına git</a>')}
+ ${card("⚠️ Tüm verileri sil", "Bu tarayıcıdaki tüm kayıtları (personel, izin, yoklama, malzeme, dosya ekleri, işlem geçmişi vb.) kalıcı olarak siler. Önce JSON yedek almanız önerilir. Bu işlem için PIN gereklidir.", `<label class="sw"><input type="checkbox" id="wset"> Ayarları, açılır liste seçeneklerini ve logoyu da sıfırla (PIN korunur)</label><div class="row"><button type="button" class="danger" id="wipe">🗑️ Tüm verileri sil</button></div>`)}</section>
+ <section data-s="hak">${card("Batarya Yönetim Sistemi (BYS)", "", `<p>Sunucusuz, çevrimdışı çalışabilen idari takip uygulaması. Tüm veriler yalnızca bu cihazın tarayıcısında saklanır.</p><p class="credit-big">${CREDIT}</p><p><a class="btn" href="https://instagram.com/nurhatduman" target="_blank" rel="noopener">📷 instagram.com/nurhatduman</a></p><p class="muted">${DISC}</p>`)}</section>
+ </form></div>`;
+    const show = (t) => {
+      tab = t;
+      localStorage.bysSetTab = t;
+      $$(".snav button", el).forEach((b) => b.classList.toggle("on", b.dataset.t === t));
+      $$("section[data-s]", el).forEach((s) => (s.hidden = s.dataset.s !== t));
+    };
+    show(TABS.some((x) => x[0] === tab) ? tab : "genel");
+    $(".snav", el).onclick = (e) => {
+      const b = e.target.closest("[data-t]");
+      if (b) show(b.dataset.t);
+    };
+    navigator.storage?.estimate?.().then((e) => {
+      const s = $("#stor");
+      if (s) s.textContent = `Kullanılan: ${(e.usage / 1048576).toFixed(1)} MB · Kullanılabilir: ${(e.quota / 1048576).toFixed(0)} MB`;
+    });
     $("#sf").onsubmit = async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      if ((fd.get("clr") || fd.get("pin")) && !(await Eng.pin())) return;
-      for (const k of ["unit", "theme", "dense", "bu"]) S[k] = fd.get(k);
-      for (const k of [
-        "annual",
-        "excuse",
-        "restH",
-        "warnDays",
-        "ammoDays",
-        "barrelDays",
-        "backupDays",
-      ])
-        S[k] = +fd.get(k) || 0;
+      for (const k of ["unit", "theme", "dense", "bu"]) S[k] = fd.get(k) ?? S[k];
+      for (const k of ["annual", "excuse", "restH", "warnDays", "ammoDays", "barrelDays", "backupDays"])
+        S[k] = Math.max(0, +fd.get(k) || 0);
       ["lo", "hi"].forEach((k) => (S[k] = fd.get(k) === "" ? "" : +fd.get(k)));
+      if (S.lo !== "" && S.hi !== "" && S.lo > S.hi) return alert("Alt eşik üst eşikten büyük olamaz.");
       const L = fd.get("logo");
       if (L && L.size) {
         if (L.size > 2e5) return alert("Logo en fazla 200 KB olmalı.");
         localStorage.bysLogo = await b2d(L);
       }
-      if (fd.get("clr")) S.pin = "";
-      else if (fd.get("pin")) S.pin = await sha(fd.get("pin"));
       App.save();
-      alert("Ayarlar kaydedildi.");
+      App.route();
+      setTimeout(() => alert("Ayarlar kaydedildi."), 50);
+    };
+    $("#lgx") &&
+      ($("#lgx").onclick = () => {
+        delete localStorage.bysLogo;
+        App.skin();
+        App.route();
+      });
+    // Açılır listeler
+    $("#olq").oninput = (e) => ($("#olists").innerHTML = listsHtml(e.target.value));
+    $("#olists").onclick = (e) => {
+      const box = e.target.closest(".olist");
+      if (!box) return;
+      const k = box.dataset.k;
+      if (e.target.dataset.del != null) {
+        if (!confirm(`“${e.target.dataset.del}” seçeneği listeden kaldırılsın mı? (Bu değeri kullanan eski kayıtlar etkilenmez.)`)) return;
+        Opt.del(k, e.target.dataset.del);
+      } else if (e.target.dataset.add != null) {
+        const v = $("input", box).value.trim();
+        if (!v) return;
+        Opt.add(k, v);
+      } else return;
+      $("#olists").innerHTML = listsHtml($("#olq").value);
+    };
+    $("#olists").onkeydown = (e) => {
+      if (e.key === "Enter" && e.target.matches(".addrow input")) {
+        e.preventDefault();
+        e.target.nextElementSibling.click();
+      }
+    };
+    // PIN
+    $("#pset").onclick = async () => {
+      const a = $("#p1").value,
+        b = $("#p2").value;
+      if (a.length < 4 || a.length > 12) return alert("PIN 4–12 karakter olmalı.");
+      if (a !== b) return alert("PIN'ler aynı değil.");
+      if (S.pin && !(await Eng.pin("PIN'i değiştirmek için mevcut PIN'i girin."))) return;
+      S.pin = await sha(a);
+      App.save();
+      alert("PIN kaydedildi.");
+      App.route();
+    };
+    $("#pclr") &&
+      ($("#pclr").onclick = async () => {
+        if (!(await Eng.pin("PIN'i kaldırmak için mevcut PIN'i girin."))) return;
+        S.pin = "";
+        App.save();
+        alert("PIN kaldırıldı.");
+        App.route();
+      });
+    // Tümünü sil
+    $("#wipe").onclick = async () => {
+      if (!S.pin) {
+        alert("Tüm verileri silmek için önce bir PIN belirlemelisiniz. “Güvenlik ve PIN” sekmesine yönlendiriliyorsunuz.");
+        return show("guv");
+      }
+      if (!(await Eng.pin("Tüm verileri silmek için PIN kodunuzu girin."))) return;
+      const ok = await new Promise((res) => {
+        let y = false;
+        const d = App.modal(
+          `<form><h3>⚠️ Son onay</h3><p>Bu işlem <b>geri alınamaz</b>. Onaylamak için kutuya büyük harflerle <b>SİL</b> yazın.</p><label><span>Onay</span><input name="c" autocomplete="off" autofocus></label><div class="row"><button class="danger">Tüm verileri sil</button><button type="button" class="ghost" data-x>Vazgeç</button></div></form>`,
+          (v) => {
+            if ((v.c || "").trim().toLocaleUpperCase("tr") !== "SİL") return "Onay metni hatalı.";
+            y = true;
+          },
+        );
+        d.addEventListener("closed", () => res(y));
+      });
+      if (!ok) return;
+      await DB.wipe();
+      if ($("#wset").checked) {
+        const pin = S.pin;
+        ["bysOpt", "bysSeen", "bysCalOff", "bysCalView", "bysLogo", "bysBk", "bysSetTab", "bysHideSeen"].forEach((k) => delete localStorage[k]);
+        Opt.A = {};
+        Seen.S = {};
+        App.S = { ...DEF, pin };
+        App.save();
+      }
+      await Eng.seed();
+      await DB.log("sistem", "Tüm veriler silindi", { name: "Tümü" });
+      alert("Tüm veriler silindi.");
+      location.hash = "#pano";
+      App.route();
     };
   },
   "Yönetim",

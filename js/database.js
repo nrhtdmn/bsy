@@ -26,12 +26,17 @@ const DB = (() => {
     "assets",
     "consum",
     "dates",
+    "agenda",
+    "petitions",
+    "handover",
+    "health",
+    "rdm",
     "log",
   ];
   let db;
   const open = () =>
     new Promise((res, rej) => {
-      const r = indexedDB.open("bys", 2);
+      const r = indexedDB.open("bys", 4);
       r.onupgradeneeded = () =>
         STORES.forEach((s) => {
           if (!r.result.objectStoreNames.contains(s))
@@ -65,7 +70,7 @@ const DB = (() => {
         t: new Date().toISOString(),
         s,
         a,
-        n: v.name || v.title || v.no || v.code || v.id,
+        n: v.name || v.title || v.subj || v.no || v.code || v.date || v.id,
         x: x || "",
       }),
     );
@@ -80,7 +85,12 @@ const DB = (() => {
     await tx(s, "readwrite", (o) => o.delete(id));
     await log(s, "Silindi", v);
   };
+  // Kayıt bırakmadan siler (işlem geçmişi temizliği için)
+  const rm = (s, id) => tx(s, "readwrite", (o) => o.delete(id));
   const clear = (s) => tx(s, "readwrite", (o) => o.clear());
   const raw = (s, v) => tx(s, "readwrite", (o) => o.put(v));
-  return { open, all, load, put, del, clear, raw, log, STORES };
+  const wipe = async () => {
+    for (const s of STORES) await clear(s);
+  };
+  return { open, all, load, put, del, rm, clear, raw, log, wipe, STORES };
 })();
