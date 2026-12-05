@@ -205,6 +205,7 @@ App.reg(
     const S = App.S,
       TABS = [
         ["genel", "🏷️", "Genel"],
+        ["app", "📲", "Uygulamayı yükle"],
         ["izin", "🗓️", "İzin ve nöbet"],
         ["hat", "🔔", "Hatırlatmalar"],
         ["olcum", "📏", "Ölçüm"],
@@ -242,6 +243,8 @@ App.reg(
  <form id="sf" class="sbody">
  <section data-s="genel">${card("Birim ve görünüm", "", `<div class="fg">${i("unit", "Birim adı", "text", "Üst çubukta ve çıktılarda görünür")}<label><span>Tema</span>${seg("theme", [["light", "☀️ Açık"], ["dark", "🌙 Koyu"]])}</label><label><span>Tablo görünümü</span>${seg("dense", [["", "Normal"], ["1", "Sıkı"]])}</label></div>`)}
  ${card("Logo", "Yetkili kullanıcı yükler; en çok 200 KB (PNG/JPG).", `<div class="logo-row">${lg ? `<img src="${lg}" alt="Logo">` : '<span class="muted">Logo yok</span>'}<label><input type="file" name="logo" accept="image/png,image/jpeg"></label>${lg ? '<button type="button" class="ghost" id="lgx">Logoyu kaldır</button>' : ""}</div>`)}${save}</section>
+ <section data-s="app">${card("📲 Uygulamayı cihaza yükle", "BYS'yi telefonunuza veya bilgisayarınıza uygulama olarak kurabilirsiniz. Kurulduktan sonra ana ekrandan / masaüstünden ayrı bir pencerede açılır ve internet olmadan da çalışır. Veriler aynı tarayıcıda kaldığı için kayıtlarınız kaybolmaz.", '<div id="pwa"></div>')}
+ ${card("🔄 Güncelleme", "Yeni sürüm yayınlandıysa uygulama bir sonraki açılışta güncellenir. Hemen denetlemek için:", '<div class="row"><button type="button" class="ghost" id="pupd">Güncellemeleri denetle</button></div><p class="muted" id="pupm"></p>')}</section>
  <section data-s="izin">${card("İzin hakları", "Yeni izin girişlerinde hak aşımı bu değerlere göre kontrol edilir.", `<div class="fg">${i("annual", "Yıllık izin hakkı (gün)", "number")}${i("excuse", "Mazeret izni hakkı (gün)", "number")}</div>`)}
  ${card("Nöbet", "", `<div class="fg">${i("restH", "Nöbet sonrası istirahat (saat)", "number", "İstirahatteki personel yoklamada otomatik “İstirahatli” görünür")}</div>`)}${save}</section>
  <section data-s="hat">${card("Hatırlatma süreleri", "", `<div class="fg">${i("warnDays", "Hatırlatma süresi (gün)", "number", "Kaç gün önceden uyarılsın")}${i("backupDays", "Yedekleme hatırlatma (gün)", "number")}${i("ammoDays", "Mühimmat sayım periyodu (gün)", "number")}${i("barrelDays", "Namlu ölçüm kontrol periyodu (gün)", "number")}</div>`)}${save}</section>
@@ -262,6 +265,47 @@ App.reg(
     $(".snav", el).onclick = (e) => {
       const b = e.target.closest("[data-t]");
       if (b) show(b.dataset.t);
+    };
+    // Uygulamayı yükle
+    const pwa = () => {
+      const b = $("#pwa", el);
+      if (!b) return PWA.on.delete(pwa);
+      const step = (L) => `<ol class="steps">${L.map((x) => `<li>${x}</li>`).join("")}</ol>`;
+      if (PWA.standalone())
+        b.innerHTML = '<p class="ok-msg">✅ BYS şu anda yüklü uygulama olarak çalışıyor.</p>';
+      else if (PWA.done)
+        b.innerHTML = '<p class="ok-msg">✅ Uygulama yüklendi. Ana ekrandan / masaüstünden açabilirsiniz.</p>';
+      else if (PWA.ev)
+        b.innerHTML = '<div class="row"><button type="button" id="pins">📲 Uygulamayı yükle</button></div><p class="muted">Tarayıcı bir onay penceresi açacak; “Yükle”ye dokunun.</p>';
+      else if (PWA.ios())
+        b.innerHTML = `<p><b>iPhone / iPad (Safari):</b></p>${step(["Alttaki <b>Paylaş</b> düğmesine (□↑) dokunun.", "<b>Ana Ekrana Ekle</b>'yi seçin.", "Sağ üstte <b>Ekle</b>'ye dokunun."])}<p class="muted">iOS'ta yükleme yalnızca Safari'den yapılabilir.</p>`;
+      else
+        b.innerHTML = `<p class="muted">Tarayıcınız otomatik yükleme penceresi sunmadı (uygulama zaten yüklü olabilir, sayfa henüz hazır olmayabilir ya da tarayıcı desteklemiyor olabilir). Elle yüklemek için:</p>
+ <p><b>Android (Chrome / Samsung Internet):</b></p>${step(["Sağ üstteki <b>⋮</b> menüsünü açın.", "<b>Uygulamayı yükle</b> veya <b>Ana ekrana ekle</b>'yi seçin."])}
+ <p><b>Bilgisayar (Chrome / Edge):</b></p>${step(["Adres çubuğunun sağındaki <b>yükle</b> simgesine (⊕ / 🖥️) tıklayın", "ya da menüden <b>Uygulamalar › Bu siteyi uygulama olarak yükle</b>'yi seçin."])}
+ <p class="muted">Not: Yükleme için sayfanın https (GitHub Pages) veya localhost üzerinden açılmış olması gerekir.</p>`;
+      $("#pins", el) &&
+        ($("#pins", el).onclick = async () => {
+          if (!(await PWA.install())) pwa();
+        });
+    };
+    PWA.on.add(pwa);
+    pwa();
+    $("#pupd").onclick = async () => {
+      const m = $("#pupm");
+      const r = await navigator.serviceWorker?.getRegistration?.();
+      if (!r) return (m.textContent = "Çevrimdışı önbellek etkin değil (sayfa https/localhost üzerinden açılmalı).");
+      m.textContent = "Denetleniyor…";
+      try {
+        await r.update();
+        m.textContent = r.installing || r.waiting ? "Yeni sürüm bulundu. Sayfa yenileniyor…" : "Uygulama güncel.";
+        if (r.installing || r.waiting) {
+          navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
+          setTimeout(() => location.reload(), 6000);
+        }
+      } catch {
+        m.textContent = "Denetlenemedi (internet bağlantısı yok olabilir).";
+      }
     };
     navigator.storage?.estimate?.().then((e) => {
       const s = $("#stor");

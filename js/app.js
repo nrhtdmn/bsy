@@ -124,6 +124,35 @@ const DISC =
   "BYS gerçek bir askerî bilgi sistemi değildir; kayıtlar yalnızca eğitim/idari amaçlıdır ve gerçek operasyonlarda kullanılamaz.";
 const CREDIT =
   '<a href="https://instagram.com/nurhatduman" target="_blank" rel="noopener">Nurhat DUMAN</a> tarafından geliştirilmiştir.';
+// PWA yükleme: tarayıcının yükleme önerisini sakla, Ayarlar'dan tetikle
+const PWA = {
+  ev: null,
+  on: new Set(),
+  standalone: () =>
+    matchMedia("(display-mode: standalone)").matches || navigator.standalone === true,
+  ios: () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1),
+  ping() {
+    this.on.forEach((f) => f());
+  },
+  async install() {
+    if (!this.ev) return false;
+    this.ev.prompt();
+    const r = await this.ev.userChoice;
+    this.ev = null;
+    this.ping();
+    return r.outcome === "accepted";
+  },
+};
+addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  PWA.ev = e;
+  PWA.ping();
+});
+addEventListener("appinstalled", () => {
+  PWA.ev = null;
+  PWA.done = true;
+  PWA.ping();
+});
 const TS = ["Yeni", "Devam ediyor", "Beklemede", "Tamamlandı", "İptal edildi"];
 const DEF = {
   unit: "",

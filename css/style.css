@@ -923,6 +923,18 @@ button.pre.on {
 .scard h3 {
   margin: 0 0 6px;
 }
+.scard .steps {
+  margin: 4px 0 12px;
+  padding-left: 22px;
+  line-height: 1.7;
+}
+.ok-msg {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #16a34a1f;
+  color: #15803d;
+  font-weight: 600;
+}
 .scard label {
   display: block;
   margin: 8px 0;
