@@ -999,6 +999,18 @@ button.pre.on {
   border-color: #9fc296;
   color: #1f3a1b;
 }
+.pill.hid {
+  text-decoration: line-through;
+  opacity: 0.45;
+  border-style: dashed;
+}
+.pill.hid .x {
+  color: var(--ok, #15803d);
+  text-decoration: none;
+}
+.pill .x[data-ed] {
+  color: var(--ac, #3b6);
+}
 .pill .x {
   background: none;
   color: var(--bad);

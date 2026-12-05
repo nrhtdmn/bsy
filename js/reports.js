@@ -29,6 +29,7 @@ App.reg(
       ["Disiplin kayıt raporu", ["disiplin"], "📁"],
       ["Malzeme raporu", ["malzeme", "zimmet"], "📦"],
       ["Dışarıdaki malzemeler", ["teslim"], "📤", (r) => HO_OUT(r) > 0],
+      ["Dışarıdan alınan malzemeler", ["alinan"], "📥", (r) => IN_OUT(r) > 0],
       ["Araç bakım raporu", ["bakim", "ariza"], "🔧"],
       ["İş isteği ve arıza raporu", ["talep", "ariza"], "📝"],
       ["Denetleme raporu", ["denetleme", "eksiklik"], "🔍"],

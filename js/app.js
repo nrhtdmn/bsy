@@ -128,8 +128,11 @@ const CREDIT =
 const PWA = {
   ev: null,
   on: new Set(),
-  standalone: () =>
-    matchMedia("(display-mode: standalone)").matches || navigator.standalone === true,
+  standalone() {
+    const s = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+    if (s) localStorage.bysInst = 1;
+    return s;
+  },
   ios: () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1),
   ping() {
     this.on.forEach((f) => f());
@@ -151,6 +154,7 @@ addEventListener("beforeinstallprompt", (e) => {
 addEventListener("appinstalled", () => {
   PWA.ev = null;
   PWA.done = true;
+  localStorage.bysInst = 1;
   PWA.ping();
 });
 const TS = ["Yeni", "Devam ediyor", "Beklemede", "Tamamlandı", "İptal edildi"];
@@ -179,6 +183,7 @@ const Opt = {
   add(k, v) {
     v = String(v || "").trim();
     if (!v || v === "__add") return;
+    if (this.hid(k).includes(v)) return this.hide(k, v, false);
     (this.A[k] ||= []);
     if (!this.A[k].includes(v)) this.A[k].push(v);
     this.save();
@@ -186,6 +191,24 @@ const Opt = {
   del(k, v) {
     this.A[k] = this.get(k).filter((x) => x !== v);
     if (!this.A[k].length) delete this.A[k];
+    this.save();
+  },
+  // Eklenen seçeneği yerinde yeniden adlandır
+  ren(k, o, n) {
+    n = String(n || "").trim();
+    const L = this.get(k);
+    if (!n || !L.includes(o)) return;
+    this.A[k] = [...new Set(L.map((x) => (x === o ? n : x)))];
+    this.save();
+  },
+  // Sabit seçenekler silinmez, gizlenir ("!" önekli anahtar; yedekte birleşir)
+  hid(k) {
+    return this.A["!" + k] || [];
+  },
+  hide(k, v, on = true) {
+    const H = new Set(this.hid(k));
+    on ? H.add(v) : H.delete(v);
+    H.size ? (this.A["!" + k] = [...H]) : delete this.A["!" + k];
     this.save();
   },
   save() {
@@ -344,7 +367,7 @@ const App = {
     addEventListener("hashchange", () => this.route());
     this.route();
     if ("serviceWorker" in navigator)
-      navigator.serviceWorker.register("service-worker.js").catch(() => {});
+      navigator.serviceWorker.register("service-worker.js", { updateViaCache: "none" }).catch(() => {});
   },
   rem(D) {
     const t = today(),
@@ -457,6 +480,16 @@ const App = {
           r.id,
         );
       });
+    D.intake
+      .filter((r) => IN_OUT(r) > 0 && r.due && r.due <= w)
+      .forEach((r) =>
+        a(
+          r.due,
+          `İade edilecek malzeme: ${r.name} ×${IN_OUT(r)} → ${r.fromUnit || r.from}${r.due < t ? " (gecikti)" : ""}`,
+          "alinan",
+          r.id,
+        ),
+      );
     const bk = localStorage.bysBk;
     if (
       D.personnel.length &&
@@ -602,6 +635,14 @@ App.reg(
         L: ho.map((r) => ({ x: `${itm(r.item)} ×${HO_OUT(r)}`, s: `${r.to}${r.toUnit ? " (" + r.toUnit + ")" : ""} · iade: ${trD(r.due) || "—"}`, h: "#teslim" })),
         go: "teslim",
         i: "📤",
+      },
+      {
+        l: "Dışarıdan alınan (bizde)",
+        L: D.intake
+          .filter((r) => IN_OUT(r) > 0)
+          .map((r) => ({ x: `${r.name} ×${IN_OUT(r)}`, s: `${r.fromUnit || r.from} · iade: ${trD(r.due) || "—"}`, h: "#alinan" })),
+        go: "alinan",
+        i: "📥",
       },
       {
         l: "Yaklaşan izin (30g)",

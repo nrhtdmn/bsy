@@ -1244,6 +1244,108 @@ Eng.def({
     },
 });
 
+// Dışarıdan alınan (emanet / ödünç) malzemeler — kendi stoğumuza eklenmez
+const IN_OUT = (r) =>
+  ["İade edildi", "Devralındı", "Kayıp"].includes(r.st) ? 0 : Math.max(0, (+r.qty || 0) - (+r.rq || 0));
+Eng.def({
+  id: "alinan",
+  store: "intake",
+  title: "Dışarıdan Alınan Malzemeler",
+  icon: "📥",
+  g: "Malzeme & Araç",
+  rt: 1,
+  pk: "recv",
+  dk: "name",
+  sort: "at",
+  filter: "st",
+  c: "#2a6a7a",
+  notice: "Başka birlik, kurum veya kişilerden geçici/ödünç alınan malzemeleri buradan takip edin. Bu malzemeler kendi stoğunuza eklenmez; iade tarihi yaklaşınca hatırlatma çıkar.",
+  fields: [
+    H("Alınan malzeme"),
+    T("name", "Malzeme adı", { req: 1 }),
+    S("cat", "Kategori", []),
+    T("serial", "Seri / envanter no"),
+    N("qty", "Adet", { req: 1, def: 1 }),
+    T("from", "Teslim eden kişi", { req: 1 }),
+    T("fromUnit", "Teslim edenin birliği / kurumu", { req: 1 }),
+    Tel("fromPhone", "Teslim edenin telefonu"),
+    P("recv", "Teslim alan (bizden)", { req: 1 }),
+    P("resp", "Sorumlu personel (kullanan)"),
+    Dm("at", "Alış tarihi ve saati", { req: 1, def: nowT }),
+    S("purpose", "Alış amacı", ["Geçici kullanım", "Ödünç", "Tatbikat / eğitim", "Onarım / bakım için", "Devir", "Diğer"]),
+    S("cond", "Alındığındaki durumu", ["Sağlam", "Kusurlu", "Hasarlı"]),
+    Dt("due", "Planlanan iade tarihi"),
+    T("doc", "Tutanak / belge no"),
+    H("İade bilgileri"),
+    S("st", "Durum", ["Bizde", "Kısmen iade edildi", "İade edildi", "Devralındı", "Kayıp"]),
+    N("rq", "İade edilen adet", { def: 0 }),
+    Dm("rat", "İade tarihi ve saati"),
+    P("rby", "İade eden (bizden)"),
+    T("rto", "İade edilen kişi"),
+    S("rcond", "İadedeki durumu", ["Sağlam", "Kusurlu", "Hasarlı", "Eksik parça"], { blank: 1 }),
+    A("note", "Açıklama"),
+    F("file", "Tutanak / fotoğraf"),
+  ],
+  cols: [
+    "name",
+    "qty",
+    { l: "Bizde", fn: (r) => IN_OUT(r) },
+    "fromUnit",
+    "recv",
+    "at",
+    "due",
+    "st",
+  ],
+  flag: (r) => (IN_OUT(r) > 0 && r.due && r.due < today() ? "İADE GECİKTİ" : ""),
+  v: (v) => {
+    v.qty = +v.qty || 0;
+    v.rq = +v.rq || 0;
+    if (!(v.qty > 0)) return "Adet 0’dan büyük olmalı.";
+    if (v.rq < 0 || v.rq > v.qty) return "İade edilen adet 0 ile alınan adet arasında olmalı.";
+    if (v.st === "İade edildi") {
+      v.rq = v.qty;
+      v.rat ||= nowT();
+    } else if (v.rq === v.qty && ["Bizde", "Kısmen iade edildi"].includes(v.st)) {
+      v.st = "İade edildi";
+      v.rat ||= nowT();
+    } else if (v.rq > 0 && v.st === "Bizde") v.st = "Kısmen iade edildi";
+    if (v.due && v.due < v.at.slice(0, 10)) return "Planlanan iade tarihi alış tarihinden önce olamaz.";
+    if (v.rat && v.rat < v.at) return "İade zamanı alış zamanından önce olamaz.";
+  },
+  top: (D) => {
+    const O = D.intake.filter((h) => IN_OUT(h) > 0),
+      L = O.filter((h) => h.due && h.due < today()),
+      U = {};
+    O.forEach((h) => (U[h.fromUnit || "—"] = (U[h.fromUnit || "—"] || 0) + IN_OUT(h)));
+    return `<div class="cards sm"><div class="card"><b>${O.length}</b><span>Bizdeki emanet kaydı</span></div><div class="card"><b>${O.reduce((s, h) => s + IN_OUT(h), 0)}</b><span>Bizdeki toplam adet</span></div><div class="card ${L.length ? "bad" : ""}"><b>${L.length}</b><span>İadesi geciken</span></div><div class="card"><b>${D.intake.filter((h) => h.st === "İade edildi").length}</b><span>İade edilen</span></div></div>${
+      Object.keys(U).length
+        ? `<p class="muted">Kurum bazında bizdeki adet: ${Object.entries(U)
+            .map(([k, n]) => `<span class="pill">${esc(k)}: ${n}</span>`)
+            .join(" ")}</p>`
+        : ""
+    }`;
+  },
+  acts: [
+    {
+      l: "Tutanak",
+      fn: (r, D) => {
+        const M = Eng.M.alinan;
+        Eng.print(
+          "Malzeme Teslim Alma Tutanağı",
+          Eng.detail(M, r, D) +
+            `<div class="sig"><div>Teslim eden<br>${esc(r.from)}${r.fromUnit ? "<br>" + esc(r.fromUnit) : ""}</div><div>Teslim alan<br>${esc(Eng.nm(D, r.recv))}</div></div>`,
+          r.doc ? "Belge no: " + r.doc : "",
+        );
+      },
+    },
+  ],
+  ev: (r) =>
+    r.due && IN_OUT(r) > 0 && {
+      title: "İade edilecek: " + r.name + " → " + (r.fromUnit || r.from),
+      start: r.due,
+    },
+});
+
 Eng.def({
   id: "arac",
   store: "vehicles",

@@ -226,18 +226,50 @@ App.reg(
       ...Object.values(Eng.M).flatMap((M) =>
         M.fields
           .filter((f) => f.t === "sel")
-          .map((f) => ({ k: M.id + "." + f.k, t: `${M.icon} ${M.title} › ${f.l}`, base: typeof f.o === "function" ? f.o() : f.o || [] })),
+          .map((f) => ({ k: M.id + "." + f.k, t: `${M.icon} ${M.title} › ${f.l}`, base: typeof f.o === "function" ? f.o() : f.o || [], s: M.store, f: f.k })),
       ),
-      { k: "yoklama.c", t: "✅ Günlük Yoklama › Durum", base: CAT0 },
+      { k: "yoklama.c", t: "✅ Günlük Yoklama › Durum", base: CAT0, lock: 1 },
     ];
+    const LK = (k) => LISTS().find((L) => L.k === k);
+    // Bir seçeneği kullanan kayıtlar (yoklamada personel satırları)
+    const uses = async (L, v) => {
+      if (L.k === "yoklama.c") {
+        const A = await DB.all("attendance");
+        return A.filter((r) => Object.values(r.rows || {}).some((x) => x.c === v));
+      }
+      return (await DB.all(L.s)).filter((r) => r[L.f] === v);
+    };
+    const B = (a, v, ic, t) => `<button type="button" class="x" data-${a}="${esc(v)}" title="${t}">${ic}</button>`;
     const listsHtml = (q = "") =>
       LISTS()
         .filter((L) => !q || L.t.toLocaleLowerCase("tr").includes(q.toLocaleLowerCase("tr")))
-        .map(
-          (L) =>
-            `<div class="olist" data-k="${esc(L.k)}"><b>${esc(L.t)}</b><div class="chips">${L.base.map((o) => `<span class="pill base">${esc(o)}</span>`).join("")}${Opt.get(L.k).map((o) => `<span class="pill own">${esc(o)}<button type="button" class="x" data-del="${esc(o)}" title="Sil">✕</button></span>`).join("")}</div><div class="addrow"><input placeholder="Yeni seçenek…" maxlength="60"><button type="button" data-add>Ekle</button></div></div>`,
-        )
+        .map((L) => {
+          const h = Opt.hid(L.k);
+          return `<div class="olist" data-k="${esc(L.k)}"><b>${esc(L.t)}</b><div class="chips">${L.base
+            .map((o) =>
+              h.includes(o)
+                ? `<span class="pill base hid" title="Gizlendi — formlarda görünmez">${esc(o)}${B("show", o, "↺", "Geri getir")}</span>`
+                : `<span class="pill base">${esc(o)}${L.lock ? "" : B("hide", o, "✕", "Listeden kaldır")}</span>`,
+            )
+            .join("")}${Opt.get(L.k)
+            .map((o) => `<span class="pill own">${esc(o)}${B("ed", o, "✎", "Düzenle")}${B("del", o, "✕", "Sil")}</span>`)
+            .join("")}</div><div class="addrow"><input placeholder="Yeni seçenek…" maxlength="60"><button type="button" data-add>Ekle</button></div></div>`;
+        })
         .join("");
+    // Yeniden adlandırma penceresi
+    const askName = (old) =>
+      new Promise((res) => {
+        let out = null;
+        const d = App.modal(
+          `<form><h3>✎ Seçeneği düzenle</h3><label><span>Yeni ad</span><input name="n" value="${esc(old)}" maxlength="60" autofocus></label><div class="row"><button>Kaydet</button><button type="button" class="ghost" data-x>Vazgeç</button></div></form>`,
+          (v) => {
+            const n = (v.n || "").trim();
+            if (!n) return "Ad boş olamaz.";
+            out = n;
+          },
+        );
+        d.addEventListener("closed", () => res(out));
+      });
     const lg = localStorage.bysLogo;
     el.innerHTML = `<h2>⚙️ Ayarlar</h2><div class="set"><nav class="snav">${TABS.map(([id, ic, l]) => `<button type="button" data-t="${id}"><span>${ic}</span>${l}</button>`).join("")}</nav>
  <form id="sf" class="sbody">
@@ -249,7 +281,7 @@ App.reg(
  ${card("Nöbet", "", `<div class="fg">${i("restH", "Nöbet sonrası istirahat (saat)", "number", "İstirahatteki personel yoklamada otomatik “İstirahatli” görünür")}</div>`)}${save}</section>
  <section data-s="hat">${card("Hatırlatma süreleri", "", `<div class="fg">${i("warnDays", "Hatırlatma süresi (gün)", "number", "Kaç gün önceden uyarılsın")}${i("backupDays", "Yedekleme hatırlatma (gün)", "number")}${i("ammoDays", "Mühimmat sayım periyodu (gün)", "number")}${i("barrelDays", "Namlu ölçüm kontrol periyodu (gün)", "number")}</div>`)}${save}</section>
  <section data-s="olcum">${card("Namlu ölçümü", "Uyarı eşikleri yetkili kurumun genel bakım kriterlerine göre sizin tarafınızdan girilir; varsayılan değer yoktur.", `<div class="fg">${i("bu", "Varsayılan ölçüm birimi")}${i("lo", "Uyarı eşiği — alt", "number")}${i("hi", "Uyarı eşiği — üst", "number")}</div>`)}${save}</section>
- <section data-s="liste">${card("Açılır liste seçenekleri", "Formlardaki her açılır listede “➕ Yeni seçenek ekle…” ile de ekleme yapabilirsiniz. Eklenen seçenekler bu tarayıcıda saklanır, filtre ve istatistiklerde görünür ve JSON yedeğe dahil edilir. Gri olanlar sabit seçeneklerdir.", `<input type="search" id="olq" placeholder="Liste ara (ör. kategori, durum)…"><div id="olists">${listsHtml()}</div>`)}</section>
+ <section data-s="liste">${card("Açılır liste seçenekleri", "Formlardaki her açılır listede “➕ Yeni seçenek ekle…” ile de ekleme yapabilirsiniz. Eklenen seçenekler bu tarayıcıda saklanır, filtre ve istatistiklerde görünür ve JSON yedeğe dahil edilir. Yeşil olanlar sizin eklediklerinizdir: ✎ ile düzenleyebilir (isterseniz eski kayıtlar da güncellenir), ✕ ile silebilirsiniz. Gri olanlar sabit seçeneklerdir: ✕ ile listeden kaldırılır, ↺ ile geri getirilir.", `<input type="search" id="olq" placeholder="Liste ara (ör. kategori, durum)…"><div id="olists">${listsHtml()}</div>`)}</section>
  <section data-s="guv">${card("Düzenleme PIN'i", `Durum: <b>${S.pin ? "🔒 PIN tanımlı" : "🔓 PIN tanımlı değil"}</b>. PIN; atış/mühimmat/namlu kayıtları, işlem geçmişi silme ve tüm verileri silme işlemlerinde sorulur.`, `<div class="fg"><label><span>Yeni PIN (4–12 karakter)</span><input id="p1" type="password" inputmode="numeric" autocomplete="new-password"></label><label><span>Yeni PIN (tekrar)</span><input id="p2" type="password" inputmode="numeric" autocomplete="new-password"></label></div><div class="row"><button type="button" id="pset">${S.pin ? "PIN'i değiştir" : "PIN belirle"}</button>${S.pin ? '<button type="button" class="ghost" id="pclr">PIN\'i kaldır</button>' : ""}</div><p class="muted">PIN gerçek bir güvenlik önlemi değildir; yalnızca yanlışlıkla değişikliği önler. PIN'i unutursanız tarayıcı verilerini temizlemeniz gerekir.</p>`)}</section>
  <section data-s="veri">${card("Depolama", "", '<p id="stor" class="muted">Hesaplanıyor…</p><a class="btn ghost" href="#yedek">💾 Yedekleme sayfasına git</a>')}
  ${card("⚠️ Tüm verileri sil", "Bu tarayıcıdaki tüm kayıtları (personel, izin, yoklama, malzeme, dosya ekleri, işlem geçmişi vb.) kalıcı olarak siler. Önce JSON yedek almanız önerilir. Bu işlem için PIN gereklidir.", `<label class="sw"><input type="checkbox" id="wset"> Ayarları, açılır liste seçeneklerini ve logoyu da sıfırla (PIN korunur)</label><div class="row"><button type="button" class="danger" id="wipe">🗑️ Tüm verileri sil</button></div>`)}</section>
@@ -270,24 +302,64 @@ App.reg(
     const pwa = () => {
       const b = $("#pwa", el);
       if (!b) return PWA.on.delete(pwa);
-      const step = (L) => `<ol class="steps">${L.map((x) => `<li>${x}</li>`).join("")}</ol>`;
-      if (PWA.standalone())
-        b.innerHTML = '<p class="ok-msg">✅ BYS şu anda yüklü uygulama olarak çalışıyor.</p>';
-      else if (PWA.done)
-        b.innerHTML = '<p class="ok-msg">✅ Uygulama yüklendi. Ana ekrandan / masaüstünden açabilirsiniz.</p>';
-      else if (PWA.ev)
-        b.innerHTML = '<div class="row"><button type="button" id="pins">📲 Uygulamayı yükle</button></div><p class="muted">Tarayıcı bir onay penceresi açacak; “Yükle”ye dokunun.</p>';
-      else if (PWA.ios())
-        b.innerHTML = `<p><b>iPhone / iPad (Safari):</b></p>${step(["Alttaki <b>Paylaş</b> düğmesine (□↑) dokunun.", "<b>Ana Ekrana Ekle</b>'yi seçin.", "Sağ üstte <b>Ekle</b>'ye dokunun."])}<p class="muted">iOS'ta yükleme yalnızca Safari'den yapılabilir.</p>`;
-      else
-        b.innerHTML = `<p class="muted">Tarayıcınız otomatik yükleme penceresi sunmadı (uygulama zaten yüklü olabilir, sayfa henüz hazır olmayabilir ya da tarayıcı desteklemiyor olabilir). Elle yüklemek için:</p>
- <p><b>Android (Chrome / Samsung Internet):</b></p>${step(["Sağ üstteki <b>⋮</b> menüsünü açın.", "<b>Uygulamayı yükle</b> veya <b>Ana ekrana ekle</b>'yi seçin."])}
- <p><b>Bilgisayar (Chrome / Edge):</b></p>${step(["Adres çubuğunun sağındaki <b>yükle</b> simgesine (⊕ / 🖥️) tıklayın", "ya da menüden <b>Uygulamalar › Bu siteyi uygulama olarak yükle</b>'yi seçin."])}
- <p class="muted">Not: Yükleme için sayfanın https (GitHub Pages) veya localhost üzerinden açılmış olması gerekir.</p>`;
-      $("#pins", el) &&
-        ($("#pins", el).onclick = async () => {
-          if (!(await PWA.install())) pwa();
-        });
+      const inst = PWA.standalone() || PWA.done || localStorage.bysInst;
+      b.innerHTML = `${
+        PWA.standalone()
+          ? '<p class="ok-msg">✅ BYS şu anda yüklü uygulama olarak çalışıyor.</p>'
+          : inst
+            ? '<p class="ok-msg">✅ Uygulama bu cihaza daha önce yüklendi.</p>'
+            : ""
+      }<div class="row"><button type="button" id="pins">📲 Uygulamayı yükle</button><button type="button" class="ghost" id="prei">🔁 Üzerine yeniden yükle</button></div>
+ <p class="muted">“Üzerine yeniden yükle” uygulama dosyalarını internetten baştan indirir ve önbelleği yeniler; <b>kayıtlarınız silinmez</b>. Uygulama bozuk görünüyorsa veya yeni sürüm gelmiyorsa kullanın.</p><div id="phelp"></div>`;
+      $("#pins", el).onclick = async () => {
+        if (PWA.ev) {
+          if (await PWA.install()) return;
+        }
+        const step = (L) => `<ol class="steps">${L.map((x) => `<li>${x}</li>`).join("")}</ol>`;
+        $("#phelp", el).innerHTML = `<div class="scard" style="margin-top:10px"><p class="muted">${
+          inst
+            ? "Uygulama zaten yüklü olduğu için tarayıcı yükleme penceresini tekrar açmıyor. Ana ekrandaki / masaüstündeki BYS simgesinden açabilirsiniz. Yeni sürüm almak için “🔁 Üzerine yeniden yükle”yi kullanın. Tamamen yeniden kurmak isterseniz önce uygulamayı kaldırıp (simgeye basılı tutun › Kaldır) aşağıdaki adımlarla tekrar yükleyin; kayıtlarınız tarayıcıda kalır."
+            : "Tarayıcınız otomatik yükleme penceresi sunmadı (sayfa henüz hazır olmayabilir ya da tarayıcı desteklemiyor olabilir). Elle yüklemek için:"
+        }</p>${
+          PWA.ios()
+            ? `<p><b>iPhone / iPad (Safari):</b></p>${step(["Alttaki <b>Paylaş</b> düğmesine (□↑) dokunun.", "<b>Ana Ekrana Ekle</b>'yi seçin.", "Sağ üstte <b>Ekle</b>'ye dokunun."])}<p class="muted">iOS'ta yükleme yalnızca Safari'den yapılabilir.</p>`
+            : `<p><b>Android (Chrome / Samsung Internet):</b></p>${step(["Sağ üstteki <b>⋮</b> menüsünü açın.", "<b>Uygulamayı yükle</b> veya <b>Ana ekrana ekle</b>'yi seçin."])}<p><b>Bilgisayar (Chrome / Edge):</b></p>${step(["Adres çubuğunun sağındaki <b>yükle</b> simgesine (⊕ / 🖥️) tıklayın", "ya da menüden <b>Uygulamalar › Bu siteyi uygulama olarak yükle</b>'yi seçin."])}`
+        }<p class="muted">Not: Yükleme için sayfanın https (GitHub Pages) veya localhost üzerinden açılmış olması gerekir.</p></div>`;
+      };
+      $("#prei", el).onclick = async () => {
+        if (!navigator.onLine) return alert("Yeniden yükleme için internet bağlantısı gerekir.");
+        if (!confirm("Uygulama dosyaları baştan indirilecek ve sayfa yenilenecek. Kayıtlarınız silinmez. Devam edilsin mi?")) return;
+        const m = $("#pupm") || {};
+        m.textContent = "Yeniden yükleniyor…";
+        const SW = navigator.serviceWorker;
+        let res = "ok";
+        try {
+          if (!SW) throw 0;
+          const reg = await SW.register("service-worker.js", { updateViaCache: "none" });
+          await reg.update().catch(() => {});
+          // Yeni sürüm kuruluyorsa kurulum zaten tüm dosyaları baştan indirir
+          if (reg.installing || reg.waiting) {
+            await new Promise((ok) => {
+              SW.addEventListener("controllerchange", ok, { once: true });
+              setTimeout(ok, 20000);
+            });
+            return location.reload();
+          }
+          const w = SW.controller || (await SW.ready).active;
+          // Service worker tüm dosyaları önbelleği atlayarak yeniden indirir
+          res = await new Promise((ok) => {
+            const ch = new MessageChannel();
+            ch.port1.onmessage = (e) => ok(e.data);
+            w.postMessage("reinstall", [ch.port2]);
+            setTimeout(() => ok("timeout"), 30000);
+          });
+        } catch {
+          res = "nosw";
+        }
+        if (res !== "ok")
+          alert(res === "nosw" ? "Çevrimdışı önbellek bu tarayıcıda kullanılamıyor; sayfa yenilenecek." : "Dosyaların bir kısmı indirilemedi (" + res + "). İnternet bağlantısını kontrol edip tekrar deneyin.");
+        location.reload();
+      };
     };
     PWA.on.add(pwa);
     pwa();
@@ -336,17 +408,42 @@ App.reg(
       });
     // Açılır listeler
     $("#olq").oninput = (e) => ($("#olists").innerHTML = listsHtml(e.target.value));
-    $("#olists").onclick = (e) => {
-      const box = e.target.closest(".olist");
+    $("#olists").onclick = async (e) => {
+      const box = e.target.closest(".olist"),
+        ds = e.target.dataset;
       if (!box) return;
-      const k = box.dataset.k;
-      if (e.target.dataset.del != null) {
-        if (!confirm(`“${e.target.dataset.del}” seçeneği listeden kaldırılsın mı? (Bu değeri kullanan eski kayıtlar etkilenmez.)`)) return;
-        Opt.del(k, e.target.dataset.del);
-      } else if (e.target.dataset.add != null) {
+      const k = box.dataset.k,
+        L = LK(k),
+        all = () => [...L.base.filter((x) => !Opt.hid(k).includes(x)), ...Opt.get(k)];
+      if (ds.del != null) {
+        const n = (await uses(L, ds.del)).length;
+        if (!confirm(`“${ds.del}” seçeneği silinsin mi?${n ? `\n\nBu değer ${n} kayıtta kullanılıyor; o kayıtlar değişmez.` : ""}`)) return;
+        Opt.del(k, ds.del);
+      } else if (ds.hide != null) {
+        if (!confirm(`“${ds.hide}” sabit seçeneği listeden kaldırılsın mı?\n\nFormlarda artık görünmez; mevcut kayıtlar değişmez. İstediğiniz zaman ↺ ile geri getirebilirsiniz.`)) return;
+        Opt.hide(k, ds.hide);
+      } else if (ds.show != null) Opt.hide(k, ds.show, false);
+      else if (ds.ed != null) {
+        const o = ds.ed,
+          n = await askName(o);
+        if (!n || n === o) return;
+        if (all().includes(n)) return alert(`“${n}” bu listede zaten var.`);
+        Opt.ren(k, o, n);
+        const R = await uses(L, o);
+        if (R.length && confirm(`“${o}” değeri ${R.length} kayıtta kullanılıyor.\nBu kayıtlar da “${n}” olarak güncellensin mi?`)) {
+          for (const r of R) {
+            if (k === "yoklama.c") Object.values(r.rows).forEach((x) => x.c === o && (x.c = n));
+            else r[L.f] = n;
+            await DB.raw(k === "yoklama.c" ? "attendance" : L.s, r);
+          }
+          await DB.log("sistem", "Seçenek yeniden adlandırıldı", { name: `${L.t}: ${o} → ${n} (${R.length} kayıt)` });
+        }
+      } else if (ds.add != null) {
         const v = $("input", box).value.trim();
         if (!v) return;
-        Opt.add(k, v);
+        if (Opt.hid(k).includes(v)) Opt.hide(k, v, false);
+        else if (all().includes(v)) return alert(`“${v}” bu listede zaten var.`);
+        else Opt.add(k, v);
       } else return;
       $("#olists").innerHTML = listsHtml($("#olq").value);
     };

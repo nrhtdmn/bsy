@@ -31,12 +31,13 @@ const DB = (() => {
     "handover",
     "health",
     "rdm",
+    "intake",
     "log",
   ];
   let db;
   const open = () =>
     new Promise((res, rej) => {
-      const r = indexedDB.open("bys", 4);
+      const r = indexedDB.open("bys", 5);
       r.onupgradeneeded = () =>
         STORES.forEach((s) => {
           if (!r.result.objectStoreNames.contains(s))

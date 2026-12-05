@@ -92,7 +92,7 @@ Ardından `http://localhost:8000` adresini açın.
 
 ## Yeni sürüm yayınlarken
 
-Kod veya kütüphane değiştirdiğinizde `service-worker.js` içindeki önbellek adını (şu an `bys-v4`) artırın; aksi halde cihazlar eski dosyaları önbellekten sunmaya devam eder. Yeni bir JS dosyası eklerseniz `index.html`'e ve service worker'ın dosya listesine de ekleyin.
+Kod veya kütüphane değiştirdiğinizde `service-worker.js` içindeki önbellek adını (şu an `bys-v8`) artırın; aksi halde cihazlar eski dosyaları önbellekten sunmaya devam eder. Yeni bir JS dosyası eklerseniz `index.html`'e ve service worker'ın dosya listesine de ekleyin.
 
 ## Veri ve yedekleme
 
@@ -105,7 +105,7 @@ Kod veya kütüphane değiştirdiğinizde `service-worker.js` içindeki önbelle
 
 ## Ayarlar
 
-Birim adı, tema (açık/koyu), tablo yoğunluğu, yıllık/mazeret izin hakkı, istirahat süresi, hatırlatma ve periyot günleri, varsayılan ölçüm birimi, namlu uyarı eşikleri, logo ve düzenleme PIN'i.
+Birim adı, tema (açık/koyu), tablo yoğunluğu, yıllık/mazeret izin hakkı, istirahat süresi, hatırlatma ve periyot günleri, varsayılan ölçüm birimi, namlu uyarı eşikleri, logo ve düzenleme PIN'i. "Uygulamayı yükle" sekmesi tarayıcının yükleme önerisini (`beforeinstallprompt`, `PWA` nesnesi app.js'te) tetikler; desteklenmiyorsa (ör. iOS Safari) adım adım elle yükleme talimatı gösterir ve güncelleme denetimi yapar.
 
 Namlu uyarı eşikleri bu uygulamada yetkili kurumun genel bakım kriterlerine göre sizin tarafınızdan girilir; uygulama içinde varsayılan değer yoktur.
 

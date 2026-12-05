@@ -9,8 +9,10 @@ const lbl = (M, c) => (typeof c === "object" ? c.l : fld(M, c)?.l || c);
 const isOther = (x) => /^diğer/i.test(String(x || "").trim());
 // Açılır liste seçenekleri: tanımlı + kullanıcının eklediği
 const opts = (M, f) => {
-  const b = typeof f.o === "function" ? f.o() : f.o || [];
-  return [...new Set([...b, ...Opt.get(M.id + "." + f.k)])];
+  const b = typeof f.o === "function" ? f.o() : f.o || [],
+    k = M.id + "." + f.k,
+    h = Opt.hid(k);
+  return [...new Set([...b.filter((x) => !h.includes(x)), ...Opt.get(k)])];
 };
 const val = (M, c, r, D) => {
   if (typeof c === "object") return String(c.fn(r, D) ?? "");
