@@ -1,4 +1,4 @@
-const C='bys-v8',F=['./','index.html','manifest.json','css/style.css','assets/icons/icon.svg','js/database.js','js/app.js','js/engine.js','js/modules.js','js/attendance.js','js/calendar.js','js/reports.js','js/backup.js','libraries/chart.umd.js','libraries/fullcalendar.min.js','libraries/jszip.min.js','libraries/xlsx.full.min.js','libraries/pdf.min.js','libraries/pdf.worker.min.js'];
+const C='bys-v9',F=['./','index.html','manifest.json','css/style.css','assets/icons/icon.svg','js/database.js','js/app.js','js/engine.js','js/modules.js','js/attendance.js','js/calendar.js','js/reports.js','js/backup.js','libraries/chart.umd.js','libraries/fullcalendar.min.js','libraries/jszip.min.js','libraries/xlsx.full.min.js','libraries/pdf.min.js','libraries/pdf.worker.min.js'];
 const fill=()=>caches.open(C).then(c=>c.addAll(F.map(u=>new Request(u,{cache:'reload'}))));
 self.addEventListener('install',e=>e.waitUntil(fill().then(()=>self.skipWaiting())));
 // Ayarlar › "Üzerine yeniden yükle": önbelleği sil ve tüm dosyaları baştan indir

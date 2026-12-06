@@ -124,6 +124,25 @@ const DISC =
   "BYS gerçek bir askerî bilgi sistemi değildir; kayıtlar yalnızca eğitim/idari amaçlıdır ve gerçek operasyonlarda kullanılamaz.";
 const CREDIT =
   '<a href="https://instagram.com/nurhatduman" target="_blank" rel="noopener">Nurhat DUMAN</a> tarafından geliştirilmiştir.';
+// Eski personel (terhis / ayrılış): ayrılış tarihinden itibaren arşivdedir
+const KADRO_ACT = "Aktif";
+const pOld = (p, d = today()) =>
+  !!p && ((!!p.leaveD && p.leaveD <= d) || (!!p.kadro && p.kadro !== KADRO_ACT && !p.leaveD));
+// Verilen gün birlikte olan personel (katılış tarihi gelmiş, ayrılmamış)
+const pAct = (p, d = today()) => !pOld(p, d) && !(p.start && p.start > d);
+const actP = (D, d = today()) => D.personnel.filter((p) => pAct(p, d));
+// Personeli izin hakkı: kartta yazılıysa o, yoksa Ayarlar'daki varsayılan
+const leaveLim = (p, type) => {
+  const k = type === "Yıllık izin" ? "annual" : type === "Mazeret izni" ? "excuse" : "";
+  if (!k) return 0;
+  const own = p && p[k + "Days"];
+  return own !== "" && own != null && !isNaN(+own) ? +own : +App.S[k] || 0;
+};
+// Personelin mesai dışı durum ayrıntısı (yer, tarih aralığı, neden)
+const stInfo = (p) =>
+  [p.sWhere, p.sFrom || p.sTo ? `${trD(p.sFrom) || "…"} – ${trD(p.sTo) || "…"}` : "", p.sDoc && "Belge: " + p.sDoc, p.sNote]
+    .filter(Boolean)
+    .join(" · ");
 // PWA yükleme: tarayıcının yükleme önerisini sakla, Ayarlar'dan tetikle
 const PWA = {
   ev: null,
@@ -376,7 +395,9 @@ const App = {
       R = [],
       a = (d, x, m, id) =>
         R.push({ d: d || "", x, m, id, k: m + "|" + (id ?? "") + "|" + x + "|" + (d || "") }),
-      nm = (id) => Eng.nm(D, id);
+      nm = (id) => Eng.nm(D, id),
+      // Eski (terhis / ayrılan) personele ait kayıtlar hatırlatma üretmez
+      act = (id) => !pOld(D.personnel.find((p) => p.id === id));
     D.tasks
       .filter(
         (r) =>
@@ -419,7 +440,7 @@ const App = {
     if (la && addD(la, this.S.ammoDays) <= t)
       a(addD(la, this.S.ammoDays), "Mühimmat sayım periyodu doldu", "muhimmat");
     D.leave
-      .filter((r) => r.status === "Onaylandı" && r.start >= t && r.start <= w)
+      .filter((r) => r.status === "Onaylandı" && r.start >= t && r.start <= w && act(r.p))
       .forEach((r) =>
         a(r.start, `İzin başlıyor: ${nm(r.p)} (${r.type})`, "izin", r.id),
       );
@@ -446,26 +467,26 @@ const App = {
       ),
     );
     // Sağlık: kontrol tarihleri ve biten raporlar
-    D.health.forEach((r) => {
+    D.health.filter((r) => act(r.p)).forEach((r) => {
       if (r.ctrl && r.ctrl <= w && HL_OPEN(r))
         a(r.ctrl, `Hastane kontrolü: ${nm(r.p)}${r.hosp ? " – " + r.hosp : ""}${r.ctrlT ? " " + r.ctrlT : ""}${r.ctrl < t ? " (geçti)" : ""}`, "saglik", r.id);
       if (r.re && r.re >= t && r.re <= w)
         a(r.re, `Rapor bitiyor: ${nm(r.p)} (${r.rkind || r.type || "rapor"})`, "saglik", r.id);
     });
     // RDM: planlanan ve sonraki görüşmeler
-    D.rdm.forEach((r) => {
+    D.rdm.filter((r) => act(r.p)).forEach((r) => {
       if (r.status === "Planlandı" && r.date <= w)
         a(r.date, `RDM görüşmesi: ${nm(r.p)}${r.time ? " " + r.time : ""}${r.date < t ? " (geçti)" : ""}`, "rdm", r.id);
       if (r.next && r.next <= w && RDM_OPEN(r) && !D.rdm.some((x) => x.p === r.p && x.id !== r.id && x.date >= r.next))
         a(r.next, `RDM takip görüşmesi: ${nm(r.p)}${r.nextT ? " " + r.nextT : ""}${r.next < t ? " (gecikti)" : ""}`, "rdm", r.id);
     });
     D.personnel
-      .filter((p) => p.licEnd && p.licEnd <= w)
+      .filter((p) => p.licEnd && p.licEnd <= w && !pOld(p))
       .forEach((p) =>
         a(p.licEnd, `Ehliyet geçerlilik süresi: ${nm(p.id)}`, "personel", p.id),
       );
     D.petitions
-      .filter((r) => PET_OPEN(r) && r.due && r.due <= w)
+      .filter((r) => PET_OPEN(r) && r.due && r.due <= w && act(r.p))
       .forEach((r) =>
         a(r.due, `Dilekçe cevap süresi: ${r.subj} (${nm(r.p)})`, "dilekce", r.id),
       );
@@ -513,10 +534,13 @@ App.reg(
   "Kontrol Paneli",
   "📊",
   async (el) => {
-    const D = await DB.load(),
-      t = today(),
+    const D = await DB.load();
+    // Panoda eski personele ait sağlık / RDM / dilekçe / izin kayıtları sayılmaz
+    const OLD = new Set(D.personnel.filter((p) => pOld(p)).map((p) => p.id));
+    for (const s of ["health", "rdm", "petitions", "leave"]) D[s] = D[s].filter((r) => !OLD.has(r.p));
+    const t = today(),
       w = addD(t, 30),
-      P = D.personnel,
+      P = actP(D),
       nm = (id) => Eng.nm(D, id),
       AT = Att.day(D, t).rows,
       cats = Att.cats(D),

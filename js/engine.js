@@ -44,11 +44,11 @@ const fh = (M, f, r, D) => {
   if (x == null) x = typeof f.def === "function" ? f.def(D) : (f.def ?? "");
   const a = `name="${f.k}"`,
     q = f.req ? ' <i class="req">*</i>' : "",
-    w = f.w ? ` data-w="${f.w[0]}" data-wv="${esc(f.w[1].join("|"))}"` : "",
+    w = f.w ? ` data-w="${f.w[0]}" data-wv="${esc(f.w[1].join("|"))}"${f.w[2] ? ' data-wn="1"' : ""}` : "",
     wd = ["area", "pmulti"].includes(f.t) || f.wide ? " wide" : "",
     hint = f.hint ? `<small class="hint">${esc(f.hint)}</small>` : "";
   if (f.t === "pmulti")
-    return `<div class="fl${wd}"${w}><span>${esc(f.l)}${q}</span><div class="chk">${D.personnel.map((p) => `<label><input type="checkbox" name="${f.k}" value="${p.id}"${(x || []).includes(p.id) ? " checked" : ""}> ${esc(nm(D, p.id))}</label>`).join("") || '<small class="muted">Önce personel ekleyin.</small>'}</div>${hint}</div>`;
+    return `<div class="fl${wd}"${w}><span>${esc(f.l)}${q}</span><div class="chk">${D.personnel.filter((p) => !pOld(p) || (x || []).includes(p.id)).map((p) => `<label><input type="checkbox" name="${f.k}" value="${p.id}"${(x || []).includes(p.id) ? " checked" : ""}> ${esc(nm(D, p.id))}</label>`).join("") || '<small class="muted">Önce personel ekleyin.</small>'}</div>${hint}</div>`;
   let h;
   if (f.t === "area") h = `<textarea ${a} rows="3">${esc(x)}</textarea>`;
   else if (f.t === "sel") {
@@ -56,8 +56,9 @@ const fh = (M, f, r, D) => {
       L = x && !o.includes(x) ? [...o, x] : o;
     h = `<select ${a} data-opt="${M.id}.${f.k}">${f.blank || !L.length ? '<option value="">—</option>' : ""}${L.map((o) => `<option${o === x ? " selected" : ""}>${esc(o)}</option>`).join("")}<option value="__add">➕ Yeni seçenek ekle…</option></select><input name="${f.k}_d" class="odesc" maxlength="200" placeholder="Açıklama yazın" value="${esc(r[f.k + "_d"] || "")}"${isOther(x) ? "" : " hidden"}>`;
   } else if (f.t === "person" || f.t === "ref") {
-    const A = f.t === "person" ? D.personnel : D[f.s];
-    h = `<select ${a}><option value="">—</option>${A.map((o) => `<option value="${o.id}"${o.id === x ? " selected" : ""}>${esc(f.t === "person" ? nm(D, o.id) : o[f.lab])}</option>`).join("")}</select>`;
+    // Personel seçiminde eski (terhis / ayrılan) personel yalnızca kayıtta zaten seçiliyse görünür
+    const A = f.t === "person" ? D.personnel.filter((p) => !pOld(p) || p.id === x) : D[f.s];
+    h = `<select ${a}><option value="">—</option>${A.map((o) => `<option value="${o.id}"${o.id === x ? " selected" : ""}>${esc(f.t === "person" ? nm(D, o.id) + (pOld(o) ? " (eski personel)" : "") : o[f.lab])}</option>`).join("")}</select>`;
   } else if (f.t === "combo")
     h = `<input ${a} list="dl-${f.k}" value="${esc(x)}" autocomplete="off" placeholder="Seçin veya yazın"><datalist id="dl-${f.k}">${f
       .src(D)
@@ -243,7 +244,9 @@ const Eng = {
     const upd = () => {
       $$("[data-w]", root).forEach((el) => {
         const c = $(`[name="${el.dataset.w}"]`, root);
-        el.hidden = !(c && el.dataset.wv.split("|").includes(c.value));
+        const hit = !!c && el.dataset.wv.split("|").includes(c.value);
+        // data-wn: değer listede DEĞİLSE göster (ör. durum "Hazır" dışında)
+        el.hidden = el.dataset.wn ? !c || hit : !hit;
       });
       $$("select[data-opt]", root).forEach((s) => {
         const o = s.parentElement.querySelector(`.odesc[name="${s.name}_d"]`);
@@ -420,6 +423,7 @@ const Eng = {
       rawT = (k) => ["date", "dt", "time", "num"].includes(fld(M, k)?.t),
       dateish = ["date", "dt"].includes(fld(M, M.sort)?.t);
     el.innerHTML = `<div class="ph"><h2>${M.icon} ${esc(M.title)}</h2><span id="cnt" class="pill"></span></div>${M.notice ? `<div class="warn">${M.notice}</div>` : ""}<div id="tp"></div>
+ ${M.views ? `<div class="seg vw" id="vw">${M.views.map(([l], i) => `<label><input type="radio" name="vw" value="${i}"${i === (+sessionStorage["vw_" + M.id] || 0) ? " checked" : ""}><span>${l}</span></label>`).join("")}</div>` : ""}
  <div class="tools"><input id="q" type="search" placeholder="Ara…" value="${esc(q0)}"><select id="fl" hidden></select><select id="fp" hidden></select>
  <select id="so">${sc.map((c) => `<option value="${c}"${c === M.sort ? " selected" : ""}>Sırala: ${esc(lbl(M, c))}</option>`).join("")}</select><button id="add">+ Yeni</button><button id="ex" class="ghost">CSV</button></div>
  <table class="rt"><thead><tr>${M.cols.map((c) => `<th>${esc(lbl(M, c))}</th>`).join("")}<th></th></tr></thead><tbody id="tb"></tbody></table>`;
@@ -427,6 +431,12 @@ const Eng = {
     const draw = async () => {
       D = await DB.load();
       R = D[M.store].map((r) => (M.calc ? { ...r, ...M.calc(r, D) } : r));
+      if (M.views) {
+        const vi = +($("#vw input:checked", el)?.value || 0);
+        sessionStorage["vw_" + M.id] = vi;
+        $$("#vw label span", el).forEach((s, i) => (s.dataset.n = D[M.store].filter(M.views[i][1]).length));
+        R = R.filter(M.views[vi][1]);
+      }
       if (M.filter) {
         const f = fld(M, M.filter),
           cur = $("#fl").value,
@@ -449,14 +459,13 @@ const Eng = {
       if (M.pk) {
         const cur = $("#fp").value;
         $("#fp").hidden = false;
+        const po = (L) =>
+          L.map((p) => `<option value="${p.id}"${String(p.id) === cur ? " selected" : ""}>${esc(nm(D, p.id))}</option>`).join("");
+        const old = D.personnel.filter((p) => pOld(p));
         $("#fp").innerHTML =
           '<option value="">Tüm personel</option>' +
-          D.personnel
-            .map(
-              (p) =>
-                `<option value="${p.id}"${String(p.id) === cur ? " selected" : ""}>${esc(nm(D, p.id))}</option>`,
-            )
-            .join("");
+          po(D.personnel.filter((p) => !pOld(p))) +
+          (old.length ? `<optgroup label="Eski personel (arşiv)">${po(old)}</optgroup>` : "");
       }
       const q = $("#q").value.toLowerCase(),
         f = $("#fl").value,
@@ -504,6 +513,7 @@ const Eng = {
       if (M.top) $("#tp").innerHTML = M.top(D);
       if (M.mount) M.mount(el, D, draw);
     };
+    if (M.views) $("#vw", el).onchange = draw;
     $("#q").oninput =
       $("#fl").onchange =
       $("#fp").onchange =

@@ -999,6 +999,18 @@ button.pre.on {
   border-color: #9fc296;
   color: #1f3a1b;
 }
+.seg.vw {
+  margin: 0 0 10px;
+}
+.seg.vw span[data-n]::after {
+  content: " (" attr(data-n) ")";
+  opacity: 0.7;
+}
+.pill.bad {
+  background: #a33b3b1f;
+  border-color: #a33b3b66;
+  color: #a33b3b;
+}
 .pill.hid {
   text-decoration: line-through;
   opacity: 0.45;

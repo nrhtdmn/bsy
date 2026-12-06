@@ -117,7 +117,10 @@ const syncBirths = async () => {
     A = await DB.all("dates");
   for (const p of P) {
     const r = A.find((x) => x.auto === "birth" && x.p === p.id);
-    if (p.birth && !r)
+    // Eski personelin doğum günü takvimden kaldırılır
+    if (r && pOld(p)) await DB.rm("dates", r.id);
+    else if (pOld(p)) continue;
+    else if (p.birth && !r)
       await DB.put(
         "dates",
         { title: p.name + " doğum günü", cat: "Doğum günü", p: p.id, date: p.birth, rep: "Her yıl", note: "Personel kartından otomatik eklendi", auto: "birth" },
@@ -148,9 +151,29 @@ Eng.def({
     T("role", "Görevi"),
     T("unit", "Birimi / takımı"),
     Dt("start", "Birliğe katılış tarihi"),
-    Dt("leaveD", "Ayrılış / terhis tarihi"),
-    S("status", "Durum", ["Hazır", "İzinli", "Raporlu", "Kursta", "Görevlendirmede"]),
     F("photo", "Fotoğraf"),
+    H("Görev durumu"),
+    S("status", "Durum", ["Hazır", "İzinli", "Raporlu", "Kursta", "Görevlendirmede"], {
+      hint: "Hazır dışındaki durumlarda yer, tarih ve neden alanları açılır; bilgiler yoklamaya yansır",
+    }),
+    T("sWhere", "Bulunduğu / görevlendirildiği yer", { w: ["status", ["Hazır", ""], 1] }),
+    Dt("sFrom", "Başlangıç tarihi", { w: ["status", ["Hazır", ""], 1] }),
+    Dt("sTo", "Bitiş / dönüş tarihi", {
+      w: ["status", ["Hazır", ""], 1],
+      hint: "Bu tarihten sonra yoklamada otomatik “Hazır” görünür",
+    }),
+    T("sDoc", "Görevlendirme emri / belge no", { w: ["status", ["Hazır", ""], 1] }),
+    A("sNote", "Nedeni / açıklama", { w: ["status", ["Hazır", ""], 1] }),
+    H("Kadro / ayrılış (terhis)"),
+    S("kadro", "Kadro durumu", [KADRO_ACT, "Terhis oldu", "Tayin / nakil ile ayrıldı", "İlişiği kesildi", "Emekli oldu", "Diğer"], {
+      hint: "Aktif dışı seçilince veya ayrılış tarihi gelince personel “Eski personel” arşivine taşınır",
+    }),
+    Dt("leaveD", "Ayrılış / terhis tarihi", { hint: "İleri bir tarih yazarsanız o gün otomatik arşive taşınır" }),
+    T("leaveTo", "Gittiği yer / birlik", { w: ["kadro", [KADRO_ACT, ""], 1] }),
+    A("leaveNote", "Ayrılış açıklaması", { w: ["kadro", [KADRO_ACT, ""], 1] }),
+    H("İzin hakları"),
+    N("annualDays", "Yıllık izin hakkı (gün)", { hint: "Boş bırakılırsa Ayarlar'daki varsayılan kullanılır" }),
+    N("excuseDays", "Mazeret izni hakkı (gün)", { hint: "Boş bırakılırsa Ayarlar'daki varsayılan kullanılır" }),
     H("İletişim"),
     Tel("phone", "Cep telefonu", { hint: "WhatsApp için kullanılır (ör. 0532 123 45 67)" }),
     Tel("phone2", "İkinci telefon"),
@@ -205,12 +228,42 @@ Eng.def({
     T("sport", "Spor branşı"),
     A("note", "Notlar"),
   ],
-  cols: ["name", "rank", "code", "role", "phone", "unit", "status"],
+  cols: [
+    "name",
+    "rank",
+    "code",
+    "role",
+    "phone",
+    "unit",
+    {
+      l: "Durum",
+      fn: (p) => {
+        if (pOld(p)) return "🗄️ " + (p.kadro && p.kadro !== KADRO_ACT ? p.kadro : "Ayrıldı") + (p.leaveD ? " (" + trD(p.leaveD) + ")" : "");
+        const s = p.status || "Hazır",
+          on = s !== "Hazır" && (!p.sTo || p.sTo >= today());
+        return (on ? s : "Hazır") + (on && p.sWhere ? " – " + p.sWhere : "") + (on && p.sTo ? " (→ " + trD(p.sTo) + ")" : "") + (p.leaveD ? ` · ayrılış ${trD(p.leaveD)}` : "");
+      },
+    },
+  ],
+  views: [
+    ["👥 Aktif personel", (p) => !pOld(p)],
+    ["🗄️ Eski personel (arşiv)", (p) => pOld(p)],
+    ["Tümü", () => true],
+  ],
   filter: "status",
   sort: "name",
-  v: (v, D, id) =>
-    D.personnel.some((x) => x.code === v.code && x.id !== id) &&
-    "Bu sicil / tertip numarası zaten kayıtlı.",
+  v: (v, D, id) => {
+    if (D.personnel.some((x) => x.code === v.code && x.id !== id)) return "Bu sicil / tertip numarası zaten kayıtlı.";
+    if (!v.status || v.status === "Hazır") v.sWhere = v.sFrom = v.sTo = v.sDoc = v.sNote = "";
+    if (v.sFrom && v.sTo && v.sTo < v.sFrom) return "Görev durumu bitiş tarihi başlangıçtan önce olamaz.";
+    v.kadro ||= KADRO_ACT;
+    if (v.kadro !== KADRO_ACT && !v.leaveD) v.leaveD = today();
+    if (v.kadro === KADRO_ACT) v.leaveTo = v.leaveNote = "";
+    if (v.leaveD && v.start && v.leaveD < v.start) return "Ayrılış tarihi katılış tarihinden önce olamaz.";
+    if (v.kadro === KADRO_ACT && v.leaveD && v.leaveD <= today())
+      return "Ayrılış tarihi geçmiş. Personel ayrıldıysa “Kadro durumu”nu (ör. Terhis oldu) seçin; tekrar aktif olacaksa ayrılış tarihini silin.";
+    for (const k of ["annualDays", "excuseDays"]) if (v[k] !== "" && v[k] != null && +v[k] < 0) return "İzin hakkı negatif olamaz.";
+  },
   after: () => syncBirths(),
   afterDel: () => syncBirths(),
   head: (p, D) => {
@@ -222,7 +275,13 @@ Eng.def({
         .slice(0, 2)
         .join("")
         .toUpperCase();
-    return `<div class="prof"><div class="ava">${ph ? `<img src="${ph}" alt="">` : esc(ini)}</div><div><h3>${esc(Eng.nm(D, p.id))}</h3><p class="muted">${esc([p.role, p.unit, p.code && "Sicil: " + p.code].filter(Boolean).join(" · "))}</p><span class="pill">${esc(st.c || p.status || "")}</span>${p.birth ? ` <span class="pill">🎂 ${trD(p.birth)} (${age(p.birth)} yaş)</span>` : ""}
+    const old = pOld(p),
+      sn = !old && st.c && st.c !== "Hazır" ? st.n || "" : "";
+    return `<div class="prof"><div class="ava">${ph ? `<img src="${ph}" alt="">` : esc(ini)}</div><div><h3>${esc(Eng.nm(D, p.id))}</h3><p class="muted">${esc([p.role, p.unit, p.code && "Sicil: " + p.code].filter(Boolean).join(" · "))}</p>${
+      old
+        ? `<span class="pill bad">🗄️ Eski personel — ${esc(p.kadro && p.kadro !== KADRO_ACT ? p.kadro : "Ayrıldı")}${p.leaveD ? " (" + trD(p.leaveD) + ")" : ""}${p.leaveTo ? " → " + esc(p.leaveTo) : ""}</span>`
+        : `<span class="pill">${esc(st.c || p.status || "")}</span>${sn ? ` <small class="muted">${esc(sn)}</small>` : ""}`
+    }${p.birth ? ` <span class="pill">🎂 ${trD(p.birth)} (${age(p.birth)} yaş)</span>` : ""}
  <div class="qa">${p.phone ? `<a class="btn" href="tel:${esc(p.phone)}">📞 Ara</a><a class="btn wa" target="_blank" rel="noopener" href="${waLink(p.phone, "")}">💬 WhatsApp</a>` : '<small class="muted">Telefon girilmemiş.</small>'}${p.emPhone ? `<a class="btn ghost" href="tel:${esc(p.emPhone)}">🚨 Acil: ${esc(p.emName || p.emPhone)}</a>` : ""}</div></div></div>`;
   },
   more: (p, D) => {
@@ -326,13 +385,9 @@ Eng.def({
     );
     if (c)
       return `Aynı personelin çakışan izni var (${trD(c.start)} – ${trD(c.end)}${c.ts ? " " + c.ts + "–" + c.te : ""}).`;
-    const lim =
-      v.type === "Yıllık izin"
-        ? App.S.annual
-        : v.type === "Mazeret izni"
-          ? App.S.excuse
-          : 0;
-    if (lim) {
+    const per = D.personnel.find((x) => x.id === v.p),
+      lim = leaveLim(per, v.type);
+    if (["Yıllık izin", "Mazeret izni"].includes(v.type)) {
       const u = D.leave
         .filter(
           (x) =>
@@ -344,7 +399,7 @@ Eng.def({
         )
         .reduce((a, x) => a + (+x.days || 0), 0);
       if (u + v.days > lim)
-        return `${v.type} hakkı aşılıyor (kullanılan ${u}, hak ${lim}, istenen ${v.days}).`;
+        return `${v.type} hakkı aşılıyor (kullanılan ${u}, hak ${lim}, istenen ${v.days}). Kişiye özel hak personel kartındaki “İzin hakları” bölümünden değiştirilebilir.`;
     }
   },
   top: (D) => {
@@ -370,9 +425,12 @@ Eng.def({
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6);
     return `<div class="g2"><div class="panel"><h3>${y} izin bakiyesi</h3><table class="mini"><thead><tr><th>Personel</th><th>Yıllık</th><th>Mazeret</th><th>Saatlik</th></tr></thead><tbody>${
-      D.personnel
+      actP(D)
         .map((p) => {
-          const a = sm(p.id, "Yıllık izin"),
+          const la = leaveLim(p, "Yıllık izin"),
+            lm = leaveLim(p, "Mazeret izni"),
+            own = (k) => (p[k] !== "" && p[k] != null ? ' <small title="Kişiye özel hak">★</small>' : ""),
+            a = sm(p.id, "Yıllık izin"),
             m = sm(p.id, "Mazeret izni"),
             h = D.leave
               .filter(
@@ -383,7 +441,7 @@ Eng.def({
                   x.start.slice(0, 4) === y,
               )
               .reduce((s, x) => s + (+x.hours || 0), 0);
-          return `<tr><td>${esc(Eng.nm(D, p.id))}</td><td>${a}/${App.S.annual} <small>(kalan ${App.S.annual - a})</small></td><td>${m}/${App.S.excuse} <small>(kalan ${App.S.excuse - m})</small></td><td>${fmtH(h)}</td></tr>`;
+          return `<tr><td>${esc(Eng.nm(D, p.id))}</td><td>${a}/${la}${own("annualDays")} <small>(kalan ${la - a})</small></td><td>${m}/${lm}${own("excuseDays")} <small>(kalan ${lm - m})</small></td><td>${fmtH(h)}</td></tr>`;
         })
         .join("") || '<tr><td colspan="4">Personel yok.</td></tr>'
     }</tbody></table></div>
@@ -543,7 +601,7 @@ Eng.def({
     /koordinat|ate[şs]\s*emri|balistik/i.test((v.note || "") + " " + (v.name || "")) &&
     "Operasyonel ifade tespit edildi; eğitim kaydında yer alamaz.",
   top: (D) =>
-    `<div class="panel"><h3>Personel gelişim grafiği</h3><select id="tps"><option value="">Personel seçin…</option>${D.personnel.map((p) => `<option value="${p.id}"${SEL.t == p.id ? " selected" : ""}>${esc(Eng.nm(D, p.id))}</option>`).join("")}</select><canvas id="tcv" height="70"></canvas></div>`,
+    `<div class="panel"><h3>Personel gelişim grafiği</h3><select id="tps"><option value="">Personel seçin…</option>${D.personnel.map((p) => `<option value="${p.id}"${SEL.t == p.id ? " selected" : ""}>${esc(Eng.nm(D, p.id))}${pOld(p) ? " (eski personel)" : ""}</option>`).join("")}</select><canvas id="tcv" height="70"></canvas></div>`,
   mount: (el, D) => {
     const s = $("#tps"),
       go = () => {
@@ -844,6 +902,7 @@ Eng.def({
       ),
       PL = [...new Set(L.map((r) => r.place || "—"))],
       rows = D.personnel
+        .filter((p) => !pOld(p) || L.some((r) => r.p === p.id))
         .map((p) => {
           const X = L.filter((r) => r.p === p.id);
           return {
@@ -861,7 +920,7 @@ Eng.def({
     return `<div class="g2"><div class="panel"><h3>Şu an</h3><div class="kv"><b>🛡️ Nöbette</b><span>${esc(onD.map((r) => `${Eng.nm(D, r.p)} (${r.place || r.type})`).join(", ") || "—")}</span></div><div class="kv"><b>😴 İstirahatte</b><span>${esc(rest.map((r) => `${Eng.nm(D, r.p)} (→ ${trD(r.re)})`).join(", ") || "—")}</span></div></div>
  <div class="panel"><h3>Nöbet yerine göre</h3><div class="chips">${PL.map((pl) => `<span class="pill">${esc(pl)}: <b>${L.filter((r) => (r.place || "—") === pl).length}</b></span>`).join("") || "Kayıt yok."}</div></div></div>
  <div class="panel"><div class="ph"><h3>Kim kaç nöbet tuttu?</h3><select id="np"><option value="ay"${per === "ay" ? " selected" : ""}>Bu ay</option><option value="yil"${per === "yil" ? " selected" : ""}>Bu yıl</option><option value="tum"${per === "tum" ? " selected" : ""}>Tümü</option></select></div>
- <div class="scroll"><table class="mini"><thead><tr><th>Personel</th><th>Nöbet sayısı</th><th>Toplam saat</th>${PL.map((p) => `<th>${esc(p)}</th>`).join("")}<th>Son nöbet</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(Eng.nm(D, r.p.id))}</td><td><b>${r.n}</b></td><td>${Math.round(r.h)}</td>${r.by.map((x) => `<td>${x}</td>`).join("")}<td>${trD(r.last) || "—"}</td></tr>`).join("") || '<tr><td colspan="9">Personel yok.</td></tr>'}</tbody></table></div><canvas id="ncv" height="60"></canvas></div>`;
+ <div class="scroll"><table class="mini"><thead><tr><th>Personel</th><th>Nöbet sayısı</th><th>Toplam saat</th>${PL.map((p) => `<th>${esc(p)}</th>`).join("")}<th>Son nöbet</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(Eng.nm(D, r.p.id))}${pOld(r.p) ? ' <small class="muted">(eski)</small>' : ""}</td><td><b>${r.n}</b></td><td>${Math.round(r.h)}</td>${r.by.map((x) => `<td>${x}</td>`).join("")}<td>${trD(r.last) || "—"}</td></tr>`).join("") || '<tr><td colspan="9">Personel yok.</td></tr>'}</tbody></table></div><canvas id="ncv" height="60"></canvas></div>`;
   },
   mount: (el, D, draw) => {
     const s = $("#np");

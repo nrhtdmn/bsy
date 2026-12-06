@@ -32,9 +32,15 @@ const Att = {
         c: "İstirahatli",
         src: `Nöbet sonrası istirahat (${trD(rs.rs)} – ${trD(rs.re)})`,
       };
-    if (["İzinli", "Raporlu", "Kursta", "Görevlendirmede"].includes(p.status))
-      return { c: p.status, src: "Personel kartındaki durum" };
+    // Personel kartındaki durum (tarih aralığı varsa yalnızca o aralıkta geçerli)
+    if (p.status && p.status !== "Hazır" && (!p.sFrom || p.sFrom <= d) && (!p.sTo || p.sTo >= d))
+      return { c: p.status, src: "Personel kartındaki durum", n: stInfo(p) };
     return { c: "Hazır", src: "" };
+  },
+  // O gün birlikte olan personel + o gün için kaydı bulunanlar
+  ppl(D, d) {
+    const rec = D.attendance.find((r) => r.date === d);
+    return D.personnel.filter((p) => pAct(p, d) || rec?.rows?.[p.id]);
   },
   hourly(D, p, d) {
     const hr = hlOn(D, p.id, d),
@@ -53,10 +59,10 @@ const Att = {
   day(D, d) {
     const rec = D.attendance.find((r) => r.date === d),
       rows = {};
-    D.personnel.forEach((p) => {
+    this.ppl(D, d).forEach((p) => {
       const s = rec?.rows?.[p.id],
         a = this.auto(D, p, d),
-        h = this.hourly(D, p, d);
+        h = [a.n, this.hourly(D, p, d)].filter(Boolean).join(", ");
       rows[p.id] = s
         ? { c: s.c, n: s.n, saved: 1, auto: a }
         : { ...a, n: h, auto: a };
@@ -80,6 +86,8 @@ App.reg(
  <div class="panel"><h3>Personel listesi</h3><table class="rt"><thead><tr><th>Personel</th><th>Durum</th><th>Beyan / açıklama</th><th>Bilgi</th></tr></thead><tbody id="yb"></tbody></table></div>
  <div class="panel"><div class="ph"><h3>Personel yoklama geçmişi</h3><select id="yp"></select></div><div id="yh"><p class="muted">Geçmişini görmek istediğiniz personeli seçin.</p></div></div>`;
     let D, day;
+    // Seçili gün birlikte olan personel (eski personel yoklamaya girmez)
+    const P = () => Att.ppl(D, $("#yd").value || today());
     const cats = () => Att.cats(D),
       cur = () => {
         const o = {};
@@ -95,13 +103,13 @@ App.reg(
       groups = () => {
         const rows = cur(),
           G = {};
-        D.personnel.forEach((p) => rows[p.id] && (G[rows[p.id].c] ||= []).push({ p, n: rows[p.id].n }));
+        P().forEach((p) => rows[p.id] && (G[rows[p.id].c] ||= []).push({ p, n: rows[p.id].n }));
         return G;
       },
       text = () => {
         const d = $("#yd").value,
           G = groups(),
-          tot = D.personnel.length,
+          tot = P().length,
           here = (G["Hazır"] || []).length,
           duty = Att.duty(D, d);
         return [
@@ -123,7 +131,7 @@ App.reg(
     const sum = () => {
       const d = $("#yd").value,
         G = groups(),
-        tot = D.personnel.length,
+        tot = P().length,
         here = (G["Hazır"] || []).length,
         duty = Att.duty(D, d),
         CS = [...new Set([...cats(), ...Object.keys(G)])];
@@ -141,7 +149,7 @@ App.reg(
         Eng.print(
           "Günlük Yoklama — " + trD(d),
           `<div class="sum"><div><b>${tot}</b>Toplam</div><div><b>${here}</b>Mesaide</div><div><b>${tot - here}</b>Mevcut olmayan</div>${CS.filter((c) => c !== "Hazır").map((c) => `<div><b>${(G2[c] || []).length}</b>${esc(c)}</div>`).join("")}</div>
- <table><tr><th>#</th><th>Personel</th><th>Durum</th><th>Açıklama</th></tr>${D.personnel.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(Eng.nm(D, p.id))}</td><td>${esc(cur()[p.id]?.c)}</td><td>${esc(cur()[p.id]?.n)}</td></tr>`).join("")}</table>
+ <table><tr><th>#</th><th>Personel</th><th>Durum</th><th>Açıklama</th></tr>${P().map((p, i) => `<tr><td>${i + 1}</td><td>${esc(Eng.nm(D, p.id))}</td><td>${esc(cur()[p.id]?.c)}</td><td>${esc(cur()[p.id]?.n)}</td></tr>`).join("")}</table>
  ${duty.length ? `<h3>Nöbetçiler</h3>${duty.map((r) => `<div>${esc(Eng.nm(D, r.p))} — ${esc(r.place || r.type)} (${trD(r.s)} – ${trD(r.e)})</div>`).join("")}` : ""}`,
           App.S.unit,
         );
@@ -159,9 +167,9 @@ App.reg(
         : `<div class="warn">Bu tarih için henüz yoklama kaydedilmedi. Liste izin, nöbet istirahati ve personel durumuna göre otomatik dolduruldu; kontrol edip kaydedin.</div>`;
       $("#yp").innerHTML =
         '<option value="">Personel seçin…</option>' +
-        D.personnel.map((p) => `<option value="${p.id}">${esc(Eng.nm(D, p.id))}</option>`).join("");
+        D.personnel.map((p) => `<option value="${p.id}">${esc(Eng.nm(D, p.id))}${pOld(p) ? " (eski personel)" : ""}</option>`).join("");
       $("#yb").innerHTML =
-        D.personnel
+        P()
           .map((p) => {
             const x = day.rows[p.id],
               L = cats().includes(x.c) ? cats() : [...cats(), x.c],
@@ -202,7 +210,7 @@ App.reg(
     };
     $("#yauto").onclick = () => {
       const d = $("#yd").value;
-      D.personnel.forEach((p) => {
+      P().forEach((p) => {
         const a = Att.auto(D, p, d),
           s = $(`.yc[data-p="${p.id}"]`);
         if (s) {
@@ -210,14 +218,14 @@ App.reg(
           s.className = "yc st-" + a.c;
         }
         const n = $(`[data-n="${p.id}"]`);
-        if (n && !n.value) n.value = Att.hourly(D, p, d);
+        if (n && !n.value) n.value = [a.n, Att.hourly(D, p, d)].filter(Boolean).join(", ");
       });
       sum();
     };
     $("#ys").onclick = async () => {
       const d = $("#yd").value;
       if (!d) return;
-      if (!D.personnel.length) return alert("Önce personel ekleyin.");
+      if (!P().length) return alert("Önce personel ekleyin.");
       const rows = cur(),
         rec = D.attendance.find((r) => r.date === d);
       await DB.put(

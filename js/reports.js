@@ -34,7 +34,8 @@ App.reg(
       ["İş isteği ve arıza raporu", ["talep", "ariza"], "📝"],
       ["Denetleme raporu", ["denetleme", "eksiklik"], "🔍"],
       ["Görev takip raporu", ["gorev"], "📌"],
-      ["Personel raporu", ["personel"], "👤"],
+      ["Personel raporu (aktif)", ["personel"], "👤", (p) => !pOld(p)],
+      ["Eski personel (arşiv)", ["personel"], "🗄️", (p) => pOld(p)],
     ];
     const G = {};
     [{ id: "yoklama", title: "Günlük Yoklama", icon: "✅", g: "Personel" }, ...Ms].forEach((m) => (G[m.g] ||= []).push(m));
@@ -61,7 +62,7 @@ App.reg(
    .join("")}</div>
  <div class="step"><span class="sn">2</span><div><b>Dönem ve personel</b><small>Tarih alanı olan kayıtlar bu aralığa göre süzülür</small></div></div>
  <div class="chips" id="rng">${RNG.map((r, i) => `<button class="chip-b${i === 3 ? " on" : ""}" data-rg="${i}">${r[0]}</button>`).join("")}</div>
- <div class="tools"><label>Başlangıç <input type="date" id="rf" value="${st.from}"></label><label>Bitiş <input type="date" id="rt" value="${st.to}"></label><label>Personel <select id="rp"><option value="">Tüm personel</option>${D.personnel.map((p) => `<option value="${p.id}">${esc(Eng.nm(D, p.id))}</option>`).join("")}</select></label></div>
+ <div class="tools"><label>Başlangıç <input type="date" id="rf" value="${st.from}"></label><label>Bitiş <input type="date" id="rt" value="${st.to}"></label><label>Personel <select id="rp"><option value="">Tüm personel</option>${D.personnel.filter((p) => !pOld(p)).map((p) => `<option value="${p.id}">${esc(Eng.nm(D, p.id))}</option>`).join("")}${D.personnel.some((p) => pOld(p)) ? `<optgroup label="Eski personel (arşiv)">${D.personnel.filter((p) => pOld(p)).map((p) => `<option value="${p.id}">${esc(Eng.nm(D, p.id))}</option>`).join("")}</optgroup>` : ""}</select></label></div>
  <div class="step"><span class="sn">3</span><div><b>Gösterilecek alanlar</b><small>Her modülün sütunlarını açıp kapatın</small></div></div><div id="rfd"><p class="muted">Önce modül seçin.</p></div>
  <div class="step"><span class="sn">4</span><div><b>Başlık ve çıktı</b><small>PDF için tarayıcının “PDF olarak kaydet” seçeneğini kullanın</small></div></div>
  <div class="tools"><input id="rti" placeholder="Rapor başlığı (isteğe bağlı)"><button id="rc" class="ghost">⬇ CSV</button><button id="rx" class="ghost">⬇ Excel</button><button id="rpdf">🖨️ PDF / Yazdır</button></div></div>
@@ -93,8 +94,8 @@ App.reg(
             id,
             h: ["Personel", ...CS],
             r: D.personnel
-              .filter((p) => !st.p || p.id == st.p)
-              .map((p) => [Eng.nm(D, p.id), ...CS.map((c) => A.filter((r) => r.rows[p.id]?.c === c).length)]),
+              .filter((p) => (!st.p || p.id == st.p) && (!pOld(p) || A.some((r) => r.rows[p.id])))
+              .map((p) => [Eng.nm(D, p.id) + (pOld(p) ? " (eski)" : ""), ...CS.map((c) => A.filter((r) => r.rows[p.id]?.c === c).length)]),
           });
           return;
         }
