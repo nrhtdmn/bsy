@@ -1,6 +1,5 @@
 // Yoklama kategorileri: sabit + kullanıcının eklediği
-const CAT0 = ["Hazır", "Görevlendirmede", "Kursta", "İzinli", "Raporlu", "İstirahatli"];
-const Att = {
+const CAT0 = ["Hazır", "Görevlendirmede", "Kursta", "İzinli", "Raporlu", "Nöbette", "İstirahatli"];const Att = {
   cats(D) {
     const s = new Set([...CAT0, ...Opt.get("yoklama.c")]);
     return [...s];
@@ -19,14 +18,15 @@ const Att = {
     const hr = hlOn(D, p.id, d);
     if (hr && HL_REST.includes(hr.rkind))
       return { c: "Raporlu", src: `${hr.rkind} (${trD(hr.rs)} – ${trD(hr.re)})` };
-    const rs = D.duty.find(
-      (x) =>
-        x.p === p.id &&
-        x.rs &&
-        x.re &&
-        x.rs < d + "T17:00" &&
-        x.re > d + "T08:00",
-    );
+    const out = D.duty.find((x) => x.p === p.id && dutyOut(x) && dayHit(x.s, x.e, d));
+    if (out)
+      return {
+        c: "Nöbette",
+        src: `Kışla dışı nöbet: ${out.place || out.type || ""} (${trD(out.s)} – ${trD(out.e)})`,
+        n: `${out.place || out.type || "Kışla dışı nöbet"} ${out.s.slice(11, 16)}–${out.e.slice(11, 16)}`,
+      };
+    // İstirahat, nöbet kışla içi de olsa yoklamaya işlenir
+    const rs = D.duty.find((x) => x.p === p.id && dayHit(x.rs, x.re, d));
     if (rs)
       return {
         c: "İstirahatli",
@@ -69,8 +69,9 @@ const Att = {
     });
     return { rec, rows };
   },
-  duty(D, d) {
-    return D.duty.filter((r) => r.s.slice(0, 10) <= d && r.e.slice(0, 10) >= d);
+  // Yoklamayı etkileyen (kışla dışı) nöbetler; all=1 ile tüm nöbetler
+  duty(D, d, all) {
+    return D.duty.filter((r) => (all || dutyOut(r)) && r.s.slice(0, 10) <= d && r.e.slice(0, 10) >= d);
   },
 };
 
@@ -110,8 +111,7 @@ App.reg(
         const d = $("#yd").value,
           G = groups(),
           tot = P().length,
-          here = (G["Hazır"] || []).length,
-          duty = Att.duty(D, d);
+          here = (G["Hazır"] || []).length;
         return [
           `📋 *GÜNLÜK YOKLAMA – ${trD(d)}*`,
           App.S.unit ? `Birim: ${App.S.unit}` : "",
@@ -123,7 +123,6 @@ App.reg(
           ...Object.keys(G)
             .filter((c) => !cats().includes(c))
             .map((c) => `*${c} (${G[c].length}):* ${G[c].map((x) => Eng.nm(D, x.p.id)).join(", ")}`),
-          duty.length ? `\n🛡️ Nöbetçi: ${duty.map((r) => Eng.nm(D, r.p) + (r.place ? ` (${r.place})` : "")).join(", ")}` : "",
         ]
           .filter((x) => x !== "")
           .join("\n");
@@ -133,13 +132,12 @@ App.reg(
         G = groups(),
         tot = P().length,
         here = (G["Hazır"] || []).length,
-        duty = Att.duty(D, d),
         CS = [...new Set([...cats(), ...Object.keys(G)])];
       $("#ysum").innerHTML = `<div class="panel daysum"><div class="ph"><h3>📋 Günlük özet — ${trD(d)}</h3><div class="qa"><button class="ghost sm" id="ypr">🖨️ Yazdır</button><button class="ghost sm" id="ycp">📋 Kopyala</button><a class="btn wa sm" id="ywa" target="_blank" rel="noopener" href="#">💬 WhatsApp</a></div></div>
- <div class="cards sm"><div class="card"><b>${tot}</b><span>Toplam</span></div><div class="card ok"><b>${here}</b><span>Mesaide (Hazır)</span></div><div class="card ${tot - here ? "bad" : ""}"><b>${tot - here}</b><span>Mevcut olmayan</span></div>${CS.filter((c) => c !== "Hazır").map((c) => `<div class="card"><b>${(G[c] || []).length}</b><span>${esc(c)}</span></div>`).join("")}<div class="card"><b>${duty.length}</b><span>Nöbetçi</span></div></div>
+ <div class="cards sm"><div class="card"><b>${tot}</b><span>Toplam</span></div><div class="card ok"><b>${here}</b><span>Mesaide (Hazır)</span></div><div class="card ${tot - here ? "bad" : ""}"><b>${tot - here}</b><span>Mevcut olmayan</span></div>${CS.filter((c) => c !== "Hazır").map((c) => `<div class="card"><b>${(G[c] || []).length}</b><span>${esc(c)}</span></div>`).join("")}</div>
  <div class="g3">${CS.filter((c) => c !== "Hazır" && G[c]?.length)
    .map((c) => `<div class="grp"><h4>${esc(c)} (${G[c].length})</h4>${G[c].map((x) => `<div>${esc(Eng.nm(D, x.p.id))}${x.n ? ` <small class="muted">— ${esc(x.n)}</small>` : ""}</div>`).join("")}</div>`)
-   .join("")}${duty.length ? `<div class="grp"><h4>🛡️ Nöbetçiler (${duty.length})</h4>${duty.map((r) => `<div>${esc(Eng.nm(D, r.p))} <small class="muted">— ${esc(r.place || r.type)} · ${trD(r.s)} – ${trD(r.e)}</small></div>`).join("")}</div>` : ""}</div>
+   .join("")}</div>
  ${tot - here === 0 && tot ? '<p class="muted">Tüm personel mesaide.</p>' : ""}</div>`;
       $("#ywa").href = "https://wa.me/?text=" + encodeURIComponent(text());
       $("#ycp").onclick = () =>
@@ -149,8 +147,7 @@ App.reg(
         Eng.print(
           "Günlük Yoklama — " + trD(d),
           `<div class="sum"><div><b>${tot}</b>Toplam</div><div><b>${here}</b>Mesaide</div><div><b>${tot - here}</b>Mevcut olmayan</div>${CS.filter((c) => c !== "Hazır").map((c) => `<div><b>${(G2[c] || []).length}</b>${esc(c)}</div>`).join("")}</div>
- <table><tr><th>#</th><th>Personel</th><th>Durum</th><th>Açıklama</th></tr>${P().map((p, i) => `<tr><td>${i + 1}</td><td>${esc(Eng.nm(D, p.id))}</td><td>${esc(cur()[p.id]?.c)}</td><td>${esc(cur()[p.id]?.n)}</td></tr>`).join("")}</table>
- ${duty.length ? `<h3>Nöbetçiler</h3>${duty.map((r) => `<div>${esc(Eng.nm(D, r.p))} — ${esc(r.place || r.type)} (${trD(r.s)} – ${trD(r.e)})</div>`).join("")}` : ""}`,
+ <table><tr><th>#</th><th>Personel</th><th>Durum</th><th>Açıklama</th></tr>${P().map((p, i) => `<tr><td>${i + 1}</td><td>${esc(Eng.nm(D, p.id))}</td><td>${esc(cur()[p.id]?.c)}</td><td>${esc(cur()[p.id]?.n)}</td></tr>`).join("")}</table>`,
           App.S.unit,
         );
       };
@@ -159,7 +156,6 @@ App.reg(
       D = await DB.load();
       const d = $("#yd").value;
       day = Att.day(D, d);
-      const duty = Att.duty(D, d);
       $("#ya").innerHTML =
         '<option value="">Tümünü ayarla…</option>' + cats().map((c) => `<option>${esc(c)}</option>`).join("");
       $("#yst").innerHTML = day.rec
@@ -173,11 +169,9 @@ App.reg(
           .map((p) => {
             const x = day.rows[p.id],
               L = cats().includes(x.c) ? cats() : [...cats(), x.c],
-              dt = duty.filter((r) => r.p === p.id),
               info = [
                 x.saved && x.auto.c !== x.c ? `Otomatik öneri: ${x.auto.c}` : "",
                 x.auto.src && (!x.saved || x.auto.c === x.c) ? x.auto.src : "",
-                dt.length ? `🛡️ Nöbetçi (${dt.map((r) => r.place || r.type).join(", ")})` : "",
               ].filter(Boolean);
             return `<tr><td data-l="Personel"><b>${esc(Eng.nm(D, p.id))}</b></td><td data-l="Durum"><select class="yc st-${esc(x.c)}" data-p="${p.id}" data-opt="yoklama.c">${L.map((c) => `<option${c === x.c ? " selected" : ""}>${esc(c)}</option>`).join("")}<option value="__add">➕ Yeni durum ekle…</option></select></td><td data-l="Açıklama"><input data-n="${p.id}" value="${esc(x.n)}" maxlength="200" placeholder="Beyan / açıklama"></td><td data-l="Bilgi"><small class="muted">${esc(info.join(" · "))}</small></td></tr>`;
           })

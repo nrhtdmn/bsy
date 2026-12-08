@@ -143,6 +143,12 @@ const stInfo = (p) =>
   [p.sWhere, p.sFrom || p.sTo ? `${trD(p.sFrom) || "…"} – ${trD(p.sTo) || "…"}` : "", p.sDoc && "Belge: " + p.sDoc, p.sNote]
     .filter(Boolean)
     .join(" · ");
+// Nöbetin yoklamaya etkisi: kışla içi etkilemez (yoklamada görünmez), kışla dışı "Nöbette" yapar
+const DUTY_IN = "Yok (kışla içi)",
+  DUTY_OUT = "Var (kışla dışı)";
+const dutyOut = (r) => r.att === DUTY_OUT;
+// Nöbet / istirahat o günün mesai saatleriyle (08:00–17:00) çakışıyor mu
+const dayHit = (a, b, d) => !!(a && b && a < d + "T17:00" && b > d + "T08:00");
 // PWA yükleme: tarayıcının yükleme önerisini sakla, Ayarlar'dan tetikle
 const PWA = {
   ev: null,
@@ -577,7 +583,7 @@ App.reg(
           h: "#personel",
         })),
       byC = (c) => P.filter((p) => AT[p.id]?.c === c),
-      duty = Att.duty(D, t),
+      duty = Att.duty(D, t, 1),
       open = D.tasks.filter(
         (r) => !["Tamamlandı", "İptal edildi"].includes(r.status),
       ),
@@ -607,14 +613,14 @@ App.reg(
         l: c,
         L: pl(byC(c)),
         go: "yoklama",
-        i: { Hazır: "✅", İzinli: "🏖️", Raporlu: "🩺", Kursta: "🎓", Görevlendirmede: "🧭", İstirahatli: "😴" }[c] || "•",
+        i: { Hazır: "✅", İzinli: "🏖️", Raporlu: "🩺", Kursta: "🎓", Görevlendirmede: "🧭", Nöbette: "🛡️", İstirahatli: "😴" }[c] || "•",
         tone: c === "Hazır" ? "ok" : "",
       })),
       {
         l: "Bugünkü nöbetçi",
         L: duty.map((r) => ({
           x: nm(r.p),
-          s: `${r.place || r.type} · ${trD(r.s)} – ${trD(r.e)}`,
+          s: `${r.place || r.type} · ${trD(r.s)} – ${trD(r.e)}${dutyOut(r) ? " · kışla dışı (yoklamada Nöbette)" : ""}`,
           h: "#nobet",
         })),
         go: "nobet",

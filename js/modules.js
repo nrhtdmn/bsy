@@ -1163,6 +1163,9 @@ Eng.def({
     P("p", "Nöbetçi personel", { req: 1 }),
     S("type", "Nöbet türü", ["Nöbet", "Gece nöbeti", "Hafta sonu nöbeti", "Bayram nöbeti", "Diğer"]),
     S("place", "Nöbet yeri", ["Nizamiye", "Karargâh", "Batarya", "Garaj / park alanı", "Diğer"]),
+    S("att", "Yoklamaya etkisi", [DUTY_IN, DUTY_OUT], {
+      hint: "Kışla içi nöbet yoklamayı etkilemez ve yoklamada görünmez. Kışla dışı nöbette personel nöbet süresince “Nöbette” olur, Hazır'dan düşer. Nöbet sonrası istirahat her iki durumda da yoklamaya işlenir.",
+    }),
     Dm("s", "Başlangıç", { req: 1 }),
     Dm("e", "Bitiş", { req: 1 }),
     N("rest", "İstirahat süresi (saat)", { def: () => App.S.restH }),
@@ -1170,8 +1173,9 @@ Eng.def({
     Dm("re", "İstirahat bitişi", { ro: 1 }),
     A("note", "Açıklama"),
   ],
-  cols: ["p", "type", "place", "s", "e", "re"],
+  cols: ["p", "type", "place", { l: "Yoklamaya etkisi", fn: (r) => (dutyOut(r) ? "Var (kışla dışı)" : "Yok (kışla içi)") }, "s", "e", "re"],
   v: (v, D, id) => {
+    v.att ||= DUTY_IN;
     if (v.e <= v.s) return "Bitiş zamanı başlangıçtan sonra olmalı.";
     const h = v.rest === "" ? App.S.restH : v.rest;
     if (h < 0) return "İstirahat süresi negatif olamaz.";

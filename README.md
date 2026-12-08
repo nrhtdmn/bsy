@@ -21,7 +21,7 @@ Bataryanın idari takibi için geliştirilmiş, sunucusuz, çevrimdışı çalı
 
 - **İzin:** Varsayılan yıllık 30, mazeret 15 gün (Ayarlar'dan değişir); farklı hakkı olan personelin hakkı kendi kartındaki "İzin hakları" bölümünden girilir (`leaveLim`). Tarih çakışması ve hak aşımı engellenir; kalan bakiye ve izin yoğunluğu görünür. Günlük izinde başlangıç/bitiş saati seçilir, süre otomatik hesaplanır.
 - **Yoklama:** Hazır, Görevlendirmede, Kursta, İzinli, Raporlu, İstirahatli (+ kullanıcı ekleyebilir). Onaylı izin → "İzinli", nöbet sonrası istirahat → "İstirahatli" otomatik gelir. Personel kartındaki görev durumu (yer, başlangıç/bitiş tarihi, belge no, neden) tarih aralığında yoklamaya durum + açıklama olarak gelir; bitiş tarihinden sonra "Hazır" olur. Günlük özet (mesaide / mevcut olmayan, yazdır, WhatsApp).
-- **Nöbet:** Nöbet yeri, kim kaç nöbet tuttu istatistiği. İstirahat bitişi otomatik hesaplanır; çakışan nöbet/istirahat kaydı engellenir.
+- **Nöbet:** Her nöbette "Yoklamaya etkisi" seçilir: kışla içi nöbet yoklamayı etkilemez ve yoklamada görünmez; kışla dışı nöbette personel nöbet süresince (mesai saatleriyle çakışan günlerde) "Nöbette" olur ve Hazır'dan düşer. Nöbet sonrası istirahat her iki durumda da "İstirahatli" olarak işlenir. Nöbet yeri, kim kaç nöbet tuttu istatistiği. İstirahat bitişi otomatik hesaplanır; çakışan nöbet/istirahat kaydı engellenir.
 - **Zimmet / dışarıya teslim:** Stoktan fazla zimmet veya teslim verilemez; dışarıdaki miktar stoktan düşülür, iadesi geciken işaretlenir.
 - **İş isteği ↔ arıza:** İş isteğine otomatik numara (İİ-YYYY-NNN) verilir; arıza kaydında numara seçilir/yazılır, durumlar birbirine göre güncellenir.
 - **Açılır listeler:** Her açılır listeye formdan veya Ayarlar › Açılır listeler'den seçenek eklenir (LocalStorage `bysOpt`, JSON yedeğe dahil). "Diğer" seçilince açıklama alanı açılır.
@@ -95,7 +95,7 @@ Ardından `http://localhost:8000` adresini açın.
 
 ## Yeni sürüm yayınlarken
 
-Kod veya kütüphane değiştirdiğinizde `service-worker.js` içindeki önbellek adını (şu an `bys-v10`) artırın; aksi halde cihazlar eski dosyaları önbellekten sunmaya devam eder. Yeni bir JS dosyası eklerseniz `index.html`'e ve service worker'ın dosya listesine de ekleyin.
+Kod veya kütüphane değiştirdiğinizde `service-worker.js` içindeki önbellek adını (şu an `bys-v11`) artırın; aksi halde cihazlar eski dosyaları önbellekten sunmaya devam eder. Yeni bir JS dosyası eklerseniz `index.html`'e ve service worker'ın dosya listesine de ekleyin.
 
 ## Veri ve yedekleme
 
