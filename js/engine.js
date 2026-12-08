@@ -48,7 +48,7 @@ const fh = (M, f, r, D) => {
     wd = ["area", "pmulti"].includes(f.t) || f.wide ? " wide" : "",
     hint = f.hint ? `<small class="hint">${esc(f.hint)}</small>` : "";
   if (f.t === "pmulti")
-    return `<div class="fl${wd}"${w}><span>${esc(f.l)}${q}</span><div class="chk">${D.personnel.filter((p) => !pOld(p) || (x || []).includes(p.id)).map((p) => `<label><input type="checkbox" name="${f.k}" value="${p.id}"${(x || []).includes(p.id) ? " checked" : ""}> ${esc(nm(D, p.id))}</label>`).join("") || '<small class="muted">Önce personel ekleyin.</small>'}</div>${hint}</div>`;
+    return `<div class="fl${wd}"${w}><span>${esc(f.l)}${q} <button type="button" class="ghost sm" data-pall="${f.k}">Tümünü seç</button> <button type="button" class="ghost sm" data-pall="${f.k}" data-none="1">Temizle</button></span><div class="chk">${D.personnel.filter((p) => !pOld(p) || (x || []).includes(p.id)).map((p) => `<label><input type="checkbox" name="${f.k}" value="${p.id}"${(x || []).includes(p.id) ? " checked" : ""}> ${esc(nm(D, p.id))}</label>`).join("") || '<small class="muted">Önce personel ekleyin.</small>'}</div>${hint}</div>`;
   let h;
   if (f.t === "area") h = `<textarea ${a} rows="3">${esc(x)}</textarea>`;
   else if (f.t === "sel") {
@@ -262,6 +262,12 @@ const Eng = {
       upd();
     });
     $$("select[data-opt]", root).forEach((s) => (s.dataset.prev = s.value));
+    root.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-pall]");
+      if (!b) return;
+      e.preventDefault();
+      $$(`input[type=checkbox][name="${b.dataset.pall}"]`, root).forEach((c) => (c.checked = !b.dataset.none));
+    });
     upd();
   },
   addOpt(s) {

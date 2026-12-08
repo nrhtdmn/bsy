@@ -511,6 +511,32 @@ const App = {
           r.id,
         ),
       );
+    // Emirler: tebliği tamamlanmayanlar (eski personel hariç)
+    D.orders.forEach((r) => {
+      const no = tbS(r).no.filter(act);
+      if (!no.length) return;
+      const back = no.filter((p) => r.tb?.[p]?.why && Att.day(D, t).rows[p]?.c === "Hazır");
+      a(
+        r.due && r.due > t ? r.due : t,
+        `Tebliğ bekliyor: ${r.subj} (${r.no}) – ${no.length} kişi${back.length ? `, ${back.length} kişi şu an mesaide` : ""}${r.due && r.due < t ? " (son tarih geçti)" : ""}`,
+        "emir",
+        r.id,
+      );
+    });
+    // Danışmanlık: bu ayın rutini, planlananlar ve takip tarihleri
+    const cm = t.slice(0, 7),
+      miss = actP(D).filter((p) => dnState(D, p.id, cm).s === "no"),
+      me = addD(mAdd(cm, 1) + "-01", -1);
+    if (miss.length && addD(t, this.S.warnDays) >= me)
+      a(me, `Aylık danışmanlık yapılmadı (${mLabel(cm)}): ${miss.length} personel – ${miss.slice(0, 5).map((p) => nm(p.id)).join(", ")}${miss.length > 5 ? "…" : ""}`, "danisma");
+    D.counsel
+      .filter((r) => act(r.p))
+      .forEach((r) => {
+        if (r.status === "Planlandı" && r.date <= w)
+          a(r.date, `Danışmanlık: ${nm(r.p)} (${r.kind})${r.time ? " " + r.time : ""}${r.date < t ? " (yapılmadı)" : ""}`, "danisma", r.id);
+        if (r.follow && r.follow <= w && r.follow >= addD(t, -30) && !D.counsel.some((x) => x.p === r.p && x.id !== r.id && x.date >= r.follow))
+          a(r.follow, `Danışmanlık takibi: ${nm(r.p)}${r.follow < t ? " (gecikti)" : ""}`, "danisma", r.id);
+      });
     const bk = localStorage.bysBk;
     if (
       D.personnel.length &&
@@ -537,7 +563,7 @@ App.reg(
     const D = await DB.load();
     // Panoda eski personele ait sağlık / RDM / dilekçe / izin kayıtları sayılmaz
     const OLD = new Set(D.personnel.filter((p) => pOld(p)).map((p) => p.id));
-    for (const s of ["health", "rdm", "petitions", "leave"]) D[s] = D[s].filter((r) => !OLD.has(r.p));
+    for (const s of ["health", "rdm", "petitions", "leave", "counsel"]) D[s] = D[s].filter((r) => !OLD.has(r.p));
     const t = today(),
       w = addD(t, 30),
       P = actP(D),
@@ -622,6 +648,26 @@ App.reg(
         L: D.petitions.filter(PET_OPEN).map((r) => ({ x: r.subj, s: `${nm(r.p)} · ${r.type || ""} · ${r.status || ""}`, h: "#dilekce" })),
         go: "dilekce",
         i: "✉️",
+      },
+      {
+        l: "Tebliğ bekleyen emir",
+        L: D.orders
+          .filter((r) => !TB_DONE(r))
+          .map((r) => {
+            const s = tbS(r);
+            return { x: `${r.subj} (${r.no})`, s: `${s.ok.length}/${s.T.length} tebliğ edildi · bekleyen: ${s.no.map((p) => nm(p) + (r.tb?.[p]?.why ? " – " + r.tb[p].why : "")).join(", ")}`, h: "#emir" };
+          }),
+        go: "emir",
+        i: "📜",
+      },
+      {
+        l: `Aylık danışmanlık yapılmayan (${mLabel(t.slice(0, 7))})`,
+        L: P.filter((p) => dnState(D, p.id, t.slice(0, 7)).s !== "ok").map((p) => {
+          const s = dnState(D, p.id, t.slice(0, 7));
+          return { x: nm(p.id), s: s.s === "plan" ? "Planlandı: " + trD(s.r.date) : "Bu ay rutin danışmanlık yok", h: "#danisma" };
+        }),
+        go: "danisma",
+        i: "💬",
       },
       {
         l: "Sağlık takibindeki personel",

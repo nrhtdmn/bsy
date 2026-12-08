@@ -34,6 +34,10 @@ App.reg(
       ["İş isteği ve arıza raporu", ["talep", "ariza"], "📝"],
       ["Denetleme raporu", ["denetleme", "eksiklik"], "🔍"],
       ["Görev takip raporu", ["gorev"], "📌"],
+      ["Emir ve tebliğ raporu", ["emir"], "📜"],
+      ["Tebliği tamamlanmayan emirler", ["emir"], "⏳", (r) => !TB_DONE(r)],
+      ["Danışmanlık raporu", ["danisma"], "💬"],
+      ["Aylık rutin danışmanlıklar", ["danisma"], "📆", (r) => r.kind === DN_RUT],
       ["Personel raporu (aktif)", ["personel"], "👤", (p) => !pOld(p)],
       ["Eski personel (arşiv)", ["personel"], "🗄️", (p) => pOld(p)],
     ];

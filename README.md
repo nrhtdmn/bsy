@@ -28,6 +28,8 @@ Bataryanın idari takibi için geliştirilmiş, sunucusuz, çevrimdışı çalı
 - **Hatırlatmalar:** Okundu bilgisi LocalStorage `bysSeen`'de tutulur; zil sayacı yalnızca okunmamışları sayar.
 - **Takvim:** Güne/saate tıklayarak ajanda notu eklenir; önemli tarihler her yıl tekrar eder.
 - **Eski personel (arşiv):** Kadro durumu "Aktif" dışına alınan veya ayrılış/terhis tarihi gelen personel (`pOld`) Personel sayfasında "Eski personel" görünümüne taşınır; yoklamaya, panoya, hatırlatmalara ve yeni kayıtlardaki personel seçimlerine girmez. Eski kayıtlar ve raporlar korunur.
+- **Emirler ve tebliğ:** Emri çıkaran makam, sayı, tarih, konu, tür, son tebliğ tarihi; tebliğ edilecek personel seçilir. "📝 Tebliğ işle" ile her kişi için tebliğ edildi + tarih/saat + tebliğ eden, edilemeyenler için neden (görevlendirme, kurs, izin…) ve açıklama girilir (`r.tb`). Bekleyenler hatırlatma ve panoya düşer; tebliğ listesi imza sütunuyla yazdırılır.
+- **Danışmanlıklar:** Her personel için ayda bir "Aylık rutin" (aynı ay ikinci rutin engellenir; ertelenen/yapılamayan sayılmaz) ve sınırsız "İhtiyaca yönelik" görüşme. İhtiyaca yönelik görüşmeler rutin yerine sayılmaz. 6 aylık rutin çizelgesi, ay sonu yaklaşınca eksik rutin hatırlatması.
 - **Doğum günleri:** Personel kartındaki doğum tarihi "Önemli Tarihler"e otomatik (`auto: "birth"`) doğum günü kaydı olarak eklenir/güncellenir/silinir (`syncBirths`).
 - **Sağlık:** İstirahat / yatarak tedavi raporu olan personel yoklamada otomatik "Raporlu" gelir; hafif hizmet raporu açıklamaya yazılır. Kontrol tarihleri ve biten raporlar hatırlatmaya düşer.
 - **RDM:** Planlı ve sonraki görüşmeler hatırlatmaya ve takvime düşer; "+ Sonraki görüşme" ile takip görüşmesi hazır doldurulur.
@@ -93,7 +95,7 @@ Ardından `http://localhost:8000` adresini açın.
 
 ## Yeni sürüm yayınlarken
 
-Kod veya kütüphane değiştirdiğinizde `service-worker.js` içindeki önbellek adını (şu an `bys-v9`) artırın; aksi halde cihazlar eski dosyaları önbellekten sunmaya devam eder. Yeni bir JS dosyası eklerseniz `index.html`'e ve service worker'ın dosya listesine de ekleyin.
+Kod veya kütüphane değiştirdiğinizde `service-worker.js` içindeki önbellek adını (şu an `bys-v10`) artırın; aksi halde cihazlar eski dosyaları önbellekten sunmaya devam eder. Yeni bir JS dosyası eklerseniz `index.html`'e ve service worker'ın dosya listesine de ekleyin.
 
 ## Veri ve yedekleme
 

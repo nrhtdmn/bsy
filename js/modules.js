@@ -623,6 +623,176 @@ Eng.def({
   ev: (r) => ({ title: r.cat + ": " + r.name, start: r.date }),
 });
 
+// ================= EMİRLER VE TEBLİĞ =================
+// Tebliğ durumu kayıtta r.tb = { [personelId]: { ok, at, by, why, note } } olarak tutulur
+const TB_WHY = ["Görevlendirmede", "Kursta", "İzinli", "Raporlu", "İstirahatli", "Nöbetçi", "Diğer"];
+const tbS = (r) => {
+  const T = r.targets || [],
+    tb = r.tb || {},
+    ok = T.filter((p) => tb[p]?.ok);
+  return { T, ok, no: T.filter((p) => !tb[p]?.ok), tb };
+};
+const TB_DONE = (r) => {
+  const s = tbS(r);
+  return s.T.length > 0 && !s.no.length;
+};
+// Tebliğ işleme penceresi: edilenler işaretlenir, edilemeyenlerin nedeni yazılır
+const tebligUI = async (r, D0, done = () => {}) => {
+  const D = await DB.load();
+  r = D.orders.find((x) => x.id === r.id) || r;
+  const { T, tb } = tbS(r),
+    now = nowT(),
+    AT = Att.day(D, today()).rows,
+    act = actP(D),
+    whyO = (v) =>
+      `<option value="">— Bekliyor —</option>${[...new Set([...TB_WHY, ...(v && !TB_WHY.includes(v) ? [v] : [])])].map((o) => `<option${o === v ? " selected" : ""}>${esc(o)}</option>`).join("")}`;
+  const rows = T.map((id) => {
+    const x = tb[id] || {},
+      a = AT[id],
+      why = x.ok ? "" : x.why ?? (a && a.c !== "Hazır" ? (TB_WHY.includes(a.c) ? a.c : "Diğer") : ""),
+      note = x.ok ? "" : x.note ?? (a && a.c !== "Hazır" ? [a.c && !TB_WHY.includes(a.c) ? a.c : "", a.n].filter(Boolean).join(" – ") : "");
+    return `<tr data-p="${id}"><td data-l="Personel"><b>${esc(Eng.nm(D, id))}</b>${a ? ` <small class="muted">(bugün: ${esc(a.c)})</small>` : ""}</td>
+ <td data-l="Tebliğ edildi"><label class="sw"><input type="checkbox" name="ok_${id}"${x.ok ? " checked" : ""}> Edildi</label></td>
+ <td data-l="Tarih / saat"><input type="datetime-local" name="at_${id}" value="${esc(x.at || "")}"></td>
+ <td data-l="Tebliğ eden"><select name="by_${id}"><option value="">—</option>${D.personnel.filter((p) => !pOld(p) || p.id === x.by).map((p) => `<option value="${p.id}"${p.id === x.by ? " selected" : ""}>${esc(Eng.nm(D, p.id))}</option>`).join("")}</select></td>
+ <td data-l="Edilemediyse nedeni" class="why"><select name="why_${id}">${whyO(why)}</select><input name="n_${id}" value="${esc(note)}" maxlength="200" placeholder="Açıklama (ör. 12.12'ye kadar Ankara'da kursta)"></td></tr>`;
+  }).join("");
+  const d = App.modal(
+    `<form class="ef"><h3>📝 Tebliğ işle — ${esc(r.subj)}</h3><p class="muted">${esc(r.auth)} · Sayı: ${esc(r.no)} · ${trD(r.date)}</p>
+ <div class="tools"><label>Tebliğ tarihi / saati <input type="datetime-local" id="tall" value="${now}"></label><label>Tebliğ eden <select id="tby"><option value="">—</option>${act.map((p) => `<option value="${p.id}"${p.id === r.by ? " selected" : ""}>${esc(Eng.nm(D, p.id))}</option>`).join("")}</select></label><button type="button" class="ghost" id="tok">✅ Mesaidekilerin tümünü edildi işaretle</button></div>
+ <div class="scroll"><table class="rt tbl-tb"><thead><tr><th>Personel</th><th>Tebliğ</th><th>Tarih / saat</th><th>Tebliğ eden</th><th>Edilemediyse nedeni</th></tr></thead><tbody>${rows || '<tr><td colspan="5">Tebliğ edilecek personel seçilmemiş.</td></tr>'}</tbody></table></div>
+ <p class="muted">İşaretlenmeyen ve nedeni boş bırakılan personel “bekliyor” sayılır. Nedeni bugünkü yoklama durumuna göre önerilir.</p>
+ <div class="row sticky"><button>💾 Kaydet</button><button type="button" class="ghost" data-x>İptal</button></div></form>`,
+    async (_, fd) => {
+      const N = { ...tb };
+      for (const id of T) {
+        const ok = !!fd.get("ok_" + id);
+        if (ok) {
+          const at = fd.get("at_" + id) || $("#tall", d).value || nowT();
+          if (at.slice(0, 10) < r.date) return `${Eng.nm(D, id)}: tebliğ tarihi emir tarihinden önce olamaz.`;
+          N[id] = { ok: 1, at, by: +fd.get("by_" + id) || +$("#tby", d).value || "" };
+        } else {
+          const why = fd.get("why_" + id) || "",
+            note = (fd.get("n_" + id) || "").trim();
+          if (why === "Diğer" && !note) return `${Eng.nm(D, id)}: “Diğer” nedeni için açıklama yazın.`;
+          N[id] = why || note ? { ok: 0, why, note } : {};
+        }
+      }
+      await DB.put("orders", { ...r, tb: N }, "Tebliğ işlendi");
+      done();
+      App.badge();
+    },
+    "wide",
+  );
+  const upd = (tr) => {
+    const ok = $("input[type=checkbox]", tr).checked;
+    $(".why", tr).classList.toggle("off", ok);
+    if (ok && !$("input[type=datetime-local]", tr).value) $("input[type=datetime-local]", tr).value = $("#tall", d).value;
+    if (ok && !$("select[name^=by_]", tr).value) $("select[name^=by_]", tr).value = $("#tby", d).value;
+  };
+  $$("tr[data-p]", d).forEach((tr) => {
+    $(".why", tr).classList.toggle("off", $("input[type=checkbox]", tr).checked);
+    $("input[type=checkbox]", tr).onchange = () => upd(tr);
+  });
+  $("#tok", d).onclick = () =>
+    $$("tr[data-p]", d).forEach((tr) => {
+      const a = AT[tr.dataset.p];
+      if (!a || a.c === "Hazır") {
+        $("input[type=checkbox]", tr).checked = true;
+        upd(tr);
+      }
+    });
+};
+const tbTable = (r, D) => {
+  const { T, tb } = tbS(r);
+  return `<table class="mini"><thead><tr><th>#</th><th>Personel</th><th>Durum</th><th>Tebliğ tarihi / saati</th><th>Tebliğ eden</th><th>Edilemediyse nedeni</th></tr></thead><tbody>${T.map((id, i) => {
+    const x = tb[id] || {};
+    return `<tr><td>${i + 1}</td><td>${esc(Eng.nm(D, id))}</td><td>${x.ok ? "✅ Tebliğ edildi" : x.why || x.note ? "❌ Edilemedi" : "⏳ Bekliyor"}</td><td>${x.ok ? esc(trD(x.at)) : ""}</td><td>${x.ok && x.by ? esc(Eng.nm(D, x.by)) : ""}</td><td>${esc([x.why, x.note].filter(Boolean).join(" – "))}</td></tr>`;
+  }).join("")}</tbody></table>`;
+};
+Eng.def({
+  id: "emir",
+  store: "orders",
+  title: "Emirler ve Tebliğ",
+  icon: "📜",
+  g: "Personel",
+  rt: 1,
+  c: "#7a4a2a",
+  pk: "targets",
+  dk: "date",
+  sort: "date",
+  filter: "type",
+  notice: "Emir bilgilerini girip tebliğ edilecek personeli seçin. Ardından kayıttaki “📝 Tebliğ işle” ile tebliğ edilenleri işaretleyin; edilemeyenlerin nedenini (görevlendirme, kurs, izin vb.) yazın.",
+  fields: [
+    H("Emir bilgileri"),
+    T("auth", "Emri çıkaran makam", { req: 1 }),
+    T("no", "Sayı", { req: 1 }),
+    Dt("date", "Emir tarihi", { req: 1, def: today }),
+    T("subj", "Konu", { req: 1 }),
+    S("type", "Emir türü", ["Genel emir", "Görevlendirme", "Kurs", "Nöbet / görev", "Personel", "Eğitim", "İdari", "Bilgi notu", "Diğer"]),
+    S("prio", "Önem derecesi", ["Normal", "Önemli", "Acil"]),
+    Dt("due", "Tebliğ için son tarih", { hint: "Tebliği tamamlanmayan emir bu tarihte hatırlatılır" }),
+    A("summary", "Emrin özeti"),
+    F("file", "Emir / ek dosyası"),
+    H("Tebliğ"),
+    PM("targets", "Tebliğ edilecek personel", { req: 1 }),
+    P("by", "Tebliğ eden (varsayılan)"),
+    A("note", "Açıklama"),
+  ],
+  cols: [
+    "date",
+    "no",
+    "auth",
+    "subj",
+    "type",
+    { l: "Tebliğ", fn: (r) => { const s = tbS(r); return `${s.ok.length}/${s.T.length}`; } },
+    {
+      l: "Durum",
+      fn: (r, D) => {
+        const s = tbS(r);
+        if (TB_DONE(r)) return "✅ Tamamlandı";
+        const no = s.no.filter((p) => s.tb[p]?.why || s.tb[p]?.note);
+        return `⏳ ${s.no.length} kişi bekliyor${no.length ? ` (${no.map((p) => Eng.nm(D, p) + ": " + (s.tb[p].why || s.tb[p].note)).join(", ")})` : ""}`;
+      },
+    },
+  ],
+  flag: (r) => (TB_DONE(r) ? "" : r.due && r.due < today() ? "TEBLİĞ GECİKTİ" : r.prio === "Acil" ? "ACİL" : ""),
+  v: (v) => {
+    if (v.due && v.due < v.date) return "Tebliğ son tarihi emir tarihinden önce olamaz.";
+  },
+  acts: [
+    { l: "📝 Tebliğ işle", fn: (r, D, done) => tebligUI(r, D, done) },
+    {
+      l: "Tebliğ listesi",
+      fn: (r, D) =>
+        Eng.print(
+          "Emir Tebliğ Listesi",
+          `<table><tr><th>Emri çıkaran makam</th><td>${esc(r.auth)}</td><th>Sayı</th><td>${esc(r.no)}</td></tr><tr><th>Tarih</th><td>${trD(r.date)}</td><th>Konu</th><td>${esc(r.subj)}</td></tr></table>${r.summary ? `<p>${esc(r.summary)}</p>` : ""}
+ <table><tr><th>#</th><th>Personel</th><th>Tebliğ tarihi / saati</th><th>Edilemediyse nedeni</th><th>İmza</th></tr>${tbS(r)
+   .T.map((id, i) => { const x = (r.tb || {})[id] || {}; return `<tr><td>${i + 1}</td><td>${esc(Eng.nm(D, id))}</td><td>${x.ok ? esc(trD(x.at)) : ""}</td><td>${esc([x.why, x.note].filter(Boolean).join(" – "))}</td><td style="width:22%"></td></tr>`; })
+   .join("")}</table><div class="sig"><div>Tebliğ eden<br>${esc(Eng.nm(D, r.by) || "")}</div><div>Onaylayan<br></div></div>`,
+          App.S.unit,
+        ),
+    },
+  ],
+  more: (r, D) => `<h4>📝 Tebliğ durumu (${tbS(r).ok.length}/${tbS(r).T.length})</h4>${tbTable(r, D)}`,
+  top: (D) => {
+    const O = D.orders.filter((r) => !TB_DONE(r)),
+      late = O.filter((r) => r.due && r.due < today()),
+      wait = O.reduce((s, r) => s + tbS(r).no.length, 0),
+      why = {};
+    O.forEach((r) => tbS(r).no.forEach((p) => { const w = r.tb?.[p]?.why || "Bekliyor"; why[w] = (why[w] || 0) + 1; }));
+    return `<div class="cards sm"><div class="card"><b>${D.orders.length}</b><span>Toplam emir</span></div><div class="card ${O.length ? "bad" : "ok"}"><b>${O.length}</b><span>Tebliği tamamlanmayan</span></div><div class="card"><b>${wait}</b><span>Tebliğ bekleyen kişi</span></div><div class="card ${late.length ? "bad" : ""}"><b>${late.length}</b><span>Son tarihi geçen</span></div></div>${
+      Object.keys(why).length ? `<p class="muted">Tebliğ edilemeyenlerin nedenleri: ${Object.entries(why).map(([k, n]) => `<span class="pill">${esc(k)}: ${n}</span>`).join(" ")}</p>` : ""
+    }`;
+  },
+  evs: (r) =>
+    [
+      { title: `📜 Emir: ${r.subj} (${r.no})`, start: r.date, allDay: true, classNames: ["done"] },
+      r.due && !TB_DONE(r) && { title: `📜 Tebliğ son günü: ${r.subj}`, start: r.due, allDay: true, color: "#a33b3b" },
+    ].filter(Boolean),
+});
+
 // ================= SAĞLIK & RDM =================
 const PRIV =
   "Sağlık ve RDM bilgileri özel nitelikli kişisel veridir. Yalnızca idari takip için gerekli olan genel bilgileri girin; ayrıntılı tıbbi/psikolojik değerlendirme yazmayın ve cihazı korumalı tutun.";
@@ -813,6 +983,132 @@ Eng.def({
     [
       { title: `🤝 RDM: ${Eng.nm(D, r.p)}`, start: r.date + (r.time ? "T" + r.time : ""), allDay: !r.time, classNames: r.status === "Planlandı" ? [] : ["done"] },
       r.next && RDM_OPEN(r) && { title: `🤝 RDM takip: ${Eng.nm(D, r.p)}`, start: r.next + (r.nextT ? "T" + r.nextT : ""), allDay: !r.nextT },
+    ].filter(Boolean),
+});
+
+// ================= DANIŞMANLIK =================
+// Aylık rutin: her personel için ayda bir. İhtiyaca yönelik görüşmeler ayrıca kaydedilir ve rutini etkilemez.
+const DN_RUT = "Aylık rutin",
+  DN_ADH = "İhtiyaca yönelik",
+  DN_VOID = ["Ertelendi", "Yapılamadı"];
+const dnRut = (D, p, m) =>
+  D.counsel.filter((r) => r.p === p && r.kind === DN_RUT && (r.date || "").startsWith(m) && !DN_VOID.includes(r.status));
+const dnState = (D, p, m) => {
+  const L = dnRut(D, p, m),
+    ok = L.find((r) => r.status === "Yapıldı");
+  return ok ? { s: "ok", r: ok } : L.length ? { s: "plan", r: L[0] } : { s: "no" };
+};
+const mLabel = (m) => new Date(m + "-15").toLocaleDateString("tr-TR", { month: "long", year: "numeric" });
+const mAdd = (m, n) => {
+  const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+};
+Eng.def({
+  id: "danisma",
+  store: "counsel",
+  title: "Danışmanlıklar",
+  icon: "💬",
+  g: "Sağlık & RDM",
+  rt: 1,
+  c: "#4a7a6a",
+  pk: "p",
+  dk: "date",
+  sort: "date",
+  filter: "kind",
+  notice: PRIV + " Her personel için ayda bir “Aylık rutin” danışmanlık yapılır. Arada yapılan görüşmeleri “İhtiyaca yönelik” olarak kaydedin; bunlar aylık rutini etkilemez ve yerine sayılmaz.",
+  fields: [
+    H("Danışmanlık"),
+    P("p", "Personel", { req: 1 }),
+    S("kind", "Danışmanlık türü", [DN_RUT, DN_ADH]),
+    Dt("date", "Tarih", { req: 1, def: today }),
+    Tm("time", "Saat"),
+    P("by", "Danışmanlığı yapan"),
+    S("how", "Görüşme şekli", ["Yüz yüze", "Telefon", "Diğer"]),
+    S("status", "Durum", ["Planlandı", "Yapıldı", "Ertelendi", "Yapılamadı"]),
+    S("why", "İhtiyaç nedeni", ["Personelin talebi", "Aile / sosyal sorun", "Ekonomik sorun", "Sağlık", "Uyum sorunu", "Görev / iş", "Disiplin sonrası", "Moral / motivasyon", "Diğer"], {
+      w: ["kind", [DN_ADH]],
+    }),
+    S("topic", "Görüşülen konular", ["Genel durum", "Aile / sosyal", "Ekonomik", "Sağlık", "Uyum", "Görev / iş", "Kariyer / eğitim", "İzin talebi", "Diğer"], { blank: 1 }),
+    H("Sonuç ve takip"),
+    A("summary", "Görüşme özeti (genel ifade)"),
+    A("action", "Alınan karar / yapılacaklar"),
+    Dt("follow", "Takip tarihi", { hint: "Yaklaştığında hatırlatma çıkar" }),
+    T("ref", "Yönlendirilen birim / kişi (RDM, sağlık vb.)"),
+    F("file", "Belge"),
+  ],
+  cols: ["p", "kind", "date", "time", "by", "status", { l: "Konu / neden", fn: (r) => [r.kind === DN_ADH ? r.why : "", r.topic].filter(Boolean).join(" · ") }, "follow"],
+  flag: (r) =>
+    r.status === "Planlandı" && r.date < today()
+      ? "YAPILMADI"
+      : r.follow && r.follow < today() && r.status !== "Yapılamadı"
+        ? "TAKİP GECİKTİ"
+        : "",
+  v: (v, D, id) => {
+    if (v.kind !== DN_ADH) v.why = "";
+    if (v.follow && v.follow < v.date) return "Takip tarihi danışmanlık tarihinden önce olamaz.";
+    if (v.status === "Yapıldı" && v.date > today()) return "İleri tarihli danışmanlık “Yapıldı” olamaz; durumu “Planlandı” seçin.";
+    if (v.kind === DN_RUT && !DN_VOID.includes(v.status)) {
+      const m = v.date.slice(0, 7),
+        x = dnRut(D, v.p, m).find((r) => r.id !== id);
+      if (x)
+        return `Bu personelin ${mLabel(m)} aylık rutin danışmanlığı zaten kayıtlı (${trD(x.date)}, ${x.status}). Ek görüşme için türü “${DN_ADH}” seçin; aylık rutin etkilenmez.`;
+    }
+  },
+  acts: [
+    {
+      l: "+ İhtiyaca yönelik",
+      fn: (r, D, done) => Eng.form(Eng.M.danisma, null, done, { p: r.p, kind: DN_ADH, date: today(), status: "Yapıldı", by: r.by }),
+    },
+  ],
+  top: (D) => {
+    const m = SEL.dm || today().slice(0, 7),
+      P = D.personnel.filter((p) => pAct(p, m + "-28") || D.counsel.some((r) => r.p === p.id && r.date.startsWith(m))),
+      M6 = [-5, -4, -3, -2, -1, 0].map((n) => mAdd(m, n)),
+      st = P.map((p) => dnState(D, p.id, m)),
+      ok = st.filter((x) => x.s === "ok").length,
+      pl = st.filter((x) => x.s === "plan").length,
+      adh = D.counsel.filter((r) => r.kind === DN_ADH && r.date.startsWith(m) && r.status === "Yapıldı"),
+      ic = { ok: "✅", plan: "📅", no: "❌" };
+    return `<div class="ph"><h3>📆 Aylık rutin takibi</h3><div class="qa"><button type="button" class="ghost sm" data-dm="-1">◀</button><input type="month" id="dm" value="${m}"><button type="button" class="ghost sm" data-dm="1">▶</button></div></div>
+ <div class="cards sm"><div class="card ok"><b>${ok}/${P.length}</b><span>Rutin yapılan (${esc(mLabel(m))})</span></div><div class="card"><b>${pl}</b><span>Planlanan</span></div><div class="card ${P.length - ok - pl ? "bad" : ""}"><b>${P.length - ok - pl}</b><span>Rutin yapılmayan</span></div><div class="card"><b>${adh.length}</b><span>İhtiyaca yönelik (bu ay)</span></div></div>
+ <div class="panel scroll"><table class="mini dn"><thead><tr><th>Personel</th>${M6.map((x) => `<th>${esc(mLabel(x)).replace(" ", "<br>")}</th>`).join("")}<th>İhtiyaca yönelik<br>(bu ay)</th><th></th></tr></thead><tbody>${
+   P.map((p) => {
+     const a = D.counsel.filter((r) => r.p === p.id && r.kind === DN_ADH && r.date.startsWith(m));
+     return `<tr><td>${esc(Eng.nm(D, p.id))}${pOld(p) ? ' <small class="muted">(eski)</small>' : ""}</td>${M6.map((x) => {
+       const s = dnState(D, p.id, x);
+       // O ay birlikte değilse (katılış öncesi / ayrılış sonrası) boş göster
+       if (s.s === "no" && !pAct(p, x + "-28") && !pAct(p, x + "-01")) return '<td class="muted" title="Bu ay birlikte değil">—</td>';
+       return `<td title="${s.r ? esc(trD(s.r.date) + " · " + s.r.status) : "Rutin danışmanlık yok"}">${ic[s.s]}${s.r ? `<small> ${s.r.date.slice(8, 10)}</small>` : ""}</td>`;
+     }).join("")}<td>${a.length ? `${a.length} <small class="muted">(son ${trD(a.map((r) => r.date).sort().pop())})</small>` : "—"}</td><td class="act">${dnState(D, p.id, m).s === "no" ? `<button type="button" class="sm" data-dadd="${p.id}" data-k="${DN_RUT}">+ Rutin</button>` : ""}<button type="button" class="ghost sm" data-dadd="${p.id}" data-k="${DN_ADH}">+ İhtiyaca yönelik</button></td></tr>`;
+   }).join("") || '<tr><td colspan="9">Personel yok.</td></tr>'
+ }</tbody></table><p class="muted">✅ yapıldı · 📅 planlandı · ❌ yapılmadı. İhtiyaca yönelik görüşmeler bu çizelgede rutin yerine sayılmaz.</p></div>`;
+  },
+  mount: (el, D, draw) => {
+    const i = $("#dm", el);
+    if (!i) return;
+    i.onchange = () => {
+      SEL.dm = i.value || today().slice(0, 7);
+      draw();
+    };
+    $$("[data-dm]", el).forEach((b) => (b.onclick = () => {
+      SEL.dm = mAdd(SEL.dm || today().slice(0, 7), +b.dataset.dm);
+      draw();
+    }));
+    $$("[data-dadd]", el).forEach((b) => (b.onclick = () => {
+      const m = SEL.dm || today().slice(0, 7),
+        k = b.dataset.k;
+      Eng.form(Eng.M.danisma, null, draw, {
+        p: +b.dataset.dadd,
+        kind: k,
+        date: k === DN_RUT && m !== today().slice(0, 7) ? (m < today().slice(0, 7) ? m + "-28" : m + "-01") : today(),
+        status: k === DN_RUT && m > today().slice(0, 7) ? "Planlandı" : "Yapıldı",
+      });
+    }));
+  },
+  evs: (r, D) =>
+    [
+      { title: `💬 ${r.kind === DN_RUT ? "Aylık danışmanlık" : "Danışmanlık"}: ${Eng.nm(D, r.p)}`, start: r.date + (r.time ? "T" + r.time : ""), allDay: !r.time, classNames: r.status === "Planlandı" ? [] : ["done"] },
+      r.follow && { title: `💬 Danışmanlık takibi: ${Eng.nm(D, r.p)}`, start: r.follow, allDay: true },
     ].filter(Boolean),
 });
 
